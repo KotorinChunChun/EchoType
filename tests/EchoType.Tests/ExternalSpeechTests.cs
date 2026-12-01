@@ -223,7 +223,22 @@ internal static class ExternalSpeechTests
         using var denied = new HttpClient(new TestHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden)
             { Content = new StringContent(gemini.ApiKey) })));
         var errorResult = await ExternalSpeechRecognizer.RecognizeAsync(denied, wave, gemini, CancellationToken.None, keyDirectory);
-        Require(!errorResult.Succeeded && errorResult.Error.Contains("403") && !errorResult.Error.Contains(gemini.ApiKey), "権限エラーにキーを表示しない");
+        Require(!errorResult.Succeeded && errorResult.Error.Contains("HTTP 403") &&
+            errorResult.Error.Contains("Generative Language API") && !errorResult.Error.Contains(gemini.ApiKey), "本文を解釈できない権限エラーでもAPIの設定を案内し、キーを表示しない");
+        foreach (var (settings, status, body, expected) in new[]
+        {
+            (openAi, HttpStatusCode.Unauthorized, """{"error":{"code":"invalid_api_key","message":"fixture-openai"}}""", "OpenAIがAPIキーを無効"),
+            (gemini, HttpStatusCode.Forbidden, """{"error":{"details":[{"reason":"SERVICE_DISABLED"}],"message":"fixture-gemini"}}""", "Generative Language APIを有効にしてください"),
+            (gemini, HttpStatusCode.Forbidden, """{"error":{"details":[{"reason":"API_KEY_SERVICE_BLOCKED"}],"message":"fixture-gemini"}}""", "キーのAPI制限で同APIを許可"),
+            (gemini, HttpStatusCode.BadRequest, """{"error":{"details":[{"reason":"API_KEY_INVALID"}],"message":"fixture-gemini"}}""", "GeminiがAPIキーを無効")
+        })
+        {
+            using var rejected = new HttpClient(new TestHandler(_ => Task.FromResult(new HttpResponseMessage(status)
+                { Content = new StringContent(body) })));
+            var result = await ExternalSpeechRecognizer.RecognizeAsync(rejected, wave, settings, CancellationToken.None, keyDirectory);
+            Require(!result.Succeeded && result.Error.Contains(expected, StringComparison.Ordinal) &&
+                result.Error.Contains($"HTTP {(int)status}") && !result.Error.Contains(settings.ApiKey), "公式APIの権限エラーに対応手順を表示する");
+        }
         using var incomplete = new HttpClient(new TestHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             { Content = new StringContent("""{"status":"failed","steps":[]}""") })));
         Require(!(await ExternalSpeechRecognizer.RecognizeAsync(incomplete, wave, gemini, CancellationToken.None, keyDirectory)).Succeeded,

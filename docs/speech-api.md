@@ -21,3 +21,8 @@ pwsh -NoProfile -Sta -File .\dev\scripts\Set-SpeechApiKeys.ps1
 OpenAIとGeminiの欄に発行済みのキーを貼り付けて［保存］を押します。入力は伏字で表示され、空欄にしたサービスの保存済みキーは保持されます。キーは `C:\AI\env\EchoType` の `OpenAI.dpapi` と `Gemini.dpapi` に、入力したWindowsユーザーのDPAPIで暗号化されます。EchoTypeは認識を実行するたびに保存先から選択中のサービスのキーを読み込みます。
 
 録音は選んだ接続先のAPIへ送信されます。接続テストでは短い無音データを送り、API側の利用枠や請求設定が適用されます。
+
+## 認証・権限エラー
+
+- OpenAIから「APIキーを無効と判定しました」と表示されたら、[OpenAI Platformのキー管理](https://platform.openai.com/api-keys)で対象プロジェクトのキーを発行し、上の入力画面で保存し直します。
+- GeminiからAPIを有効にするよう表示されたら、キーを発行したGoogle Cloudプロジェクトで[Generative Language API](https://console.cloud.google.com/apis/library/generativelanguage.googleapis.com)を有効にします。キーのAPI制限を変更する場合は、[認証情報](https://console.cloud.google.com/apis/credentials)で同APIを許可します。

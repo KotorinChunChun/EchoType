@@ -2,6 +2,7 @@ using EchoType.Core;
 using EchoType.Windows;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json;
 
 internal static class ExternalSpeechTests
 {
@@ -161,6 +162,72 @@ internal static class ExternalSpeechTests
         }));
         Require((await ExternalSpeechRecognizer.RecognizeAsync(lanHttp, [1, 2, 3], lan, CancellationToken.None)).Text == "LANの試験",
             "既存のHTTPS制約でLAN認証を使える");
+    }
+
+    internal static async Task CloudProvidersAsync(string root)
+    {
+        var openAi = ExternalSpeechSettings.CloudPreset(ExternalSpeechMode.OpenAI)! with { ApiKey = "fixture-openai" };
+        var gemini = ExternalSpeechSettings.CloudPreset(ExternalSpeechMode.Gemini)! with { ApiKey = "fixture-gemini" };
+        byte[] wave = [1, 2, 3];
+        using var http = new HttpClient(new TestHandler(async request =>
+        {
+            Require(request.Method == HttpMethod.Post && string.IsNullOrEmpty(request.RequestUri?.Query), "APIキーをURLに含めずPOSTする");
+            if (request.RequestUri?.AbsoluteUri == openAi.Endpoint)
+            {
+                Require(request.Headers.Authorization is { Scheme: "Bearer", Parameter: "fixture-openai" } &&
+                    !request.Headers.Contains("x-goog-api-key"), "OpenAIではBearer認証だけを使う");
+                var form = ((MultipartFormDataContent)request.Content!).ToDictionary(x => x.Headers.ContentDisposition!.Name!.Trim('"'));
+                Require(form.Count == 2 && await form["model"].ReadAsStringAsync() == "gpt-transcribe" &&
+                    (await form["file"].ReadAsByteArrayAsync()).SequenceEqual(wave), "OpenAIにモデルとWAVをマルチパートで送信");
+                return new(HttpStatusCode.OK) { Content = new StringContent("""{"text":"OpenAIの試験"}""") };
+            }
+            Require(request.RequestUri?.AbsoluteUri == gemini.Endpoint && request.Headers.Authorization is null &&
+                request.Headers.GetValues("x-goog-api-key").Single() == gemini.ApiKey &&
+                request.Headers.GetValues("Api-Revision").Single() == "2026-05-20", "Geminiに専用ヘッダーとAPI版を指定");
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            var body = json.RootElement;
+            var audio = body.GetProperty("input")[0];
+            Require(body.GetProperty("model").GetString() == gemini.Model && !body.GetProperty("store").GetBoolean() &&
+                audio.GetProperty("type").GetString() == "audio" && audio.GetProperty("mime_type").GetString() == "audio/wav" &&
+                audio.GetProperty("data").GetBytesFromBase64().SequenceEqual(wave), "Geminiにセッション保存を指定せずWAVを送信");
+            return new(HttpStatusCode.OK) { Content = new StringContent("""
+                {"status":"completed","steps":[
+                  {"type":"user_input","status":"done","content":[{"type":"text","text":"入力の再掲"}]},
+                  {"type":"model_output","status":"done","content":[{"type":"text","text":"Geminiの"},{"type":"text","text":"試験"}]}
+                ]}
+                """) };
+        }));
+        foreach (var settings in new[] { openAi, gemini })
+        {
+            var result = await ExternalSpeechRecognizer.RecognizeAsync(http, wave,
+                settings with { Endpoint = "https://ignored.example.test/" }, CancellationToken.None);
+            Require(result.Succeeded && result.Text == settings.Mode + "の試験", "公式URLへ固定し文字起こし本文だけを取得");
+            try
+            {
+                (settings with { ApiKey = "" }).ValidateForRecognition();
+                throw new Exception("APIキーのないクラウド接続を許可しました");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("APIキー", StringComparison.Ordinal)) { }
+        }
+        using var denied = new HttpClient(new TestHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden)
+            { Content = new StringContent(gemini.ApiKey) })));
+        var errorResult = await ExternalSpeechRecognizer.RecognizeAsync(denied, wave, gemini, CancellationToken.None);
+        Require(!errorResult.Succeeded && errorResult.Error.Contains("403") && !errorResult.Error.Contains(gemini.ApiKey), "権限エラーにキーを表示しない");
+        using var incomplete = new HttpClient(new TestHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent("""{"status":"failed","steps":[]}""") })));
+        Require(!(await ExternalSpeechRecognizer.RecognizeAsync(incomplete, wave, gemini, CancellationToken.None)).Succeeded,
+            "Geminiの未完了応答を文字起こしとして採用しない");
+
+        using var store = new SecureStore(new AgentPaths(Path.Combine(root, "cloud-speech")));
+        var finalId = Guid.NewGuid();
+        var previewId = Guid.NewGuid();
+        store.SaveVoiceInputSettings(new()
+        {
+            SpeechConnections = [new(finalId, "OpenAI", openAi with { Model = "" }), new(previewId, "Gemini", gemini with { Model = "" })],
+            FinalSelection = new(finalId, openAi.Model), PreviewSelection = new(previewId, gemini.Model), LiveDisplayEnabled = true
+        });
+        var restored = store.LoadVoiceInputSettings();
+        Require(restored.FinalSpeech() == openAi && restored.PreviewSpeech() == gemini, "APIキーとモデルを確定と即時表示で独立して復元");
     }
 
     private static void Require(bool condition, string message)

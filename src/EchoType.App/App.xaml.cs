@@ -178,6 +178,7 @@ public partial class App : Application
         if (Choice("確定", "fixture-final").IsChecked != false || Choice("即時表示", "fixture-live").IsChecked != true)
             throw new InvalidOperationException("同じ一覧で確定と即時表示を個別に選べません。");
         Console.WriteLine($"設定の3列・ボタン112×32・既存モデルの引継ぎと個別選択を確認 / 縦スクロール {viewport.ScrollableHeight:F1}px");
+        await VerifyCloudSpeechEditorAsync(settings);
         settings.Close();
         window.Close();
         if (window.IsVisible) throw new InvalidOperationException("閉じる操作で格納できません。");
@@ -188,6 +189,40 @@ public partial class App : Application
         if (!window.IsVisible || window.WindowState == WindowState.Minimized)
             throw new InvalidOperationException("格納したウィンドウを再表示できません。");
         Console.WriteLine("設定、即時表示の切替、独立したモデル名、一時停止、閉じる・最小化・再表示を確認しました。");
+    }
+
+    private async Task VerifyCloudSpeechEditorAsync(Window owner)
+    {
+        foreach (var mode in new[] { EchoType.Core.ExternalSpeechMode.OpenAI, EchoType.Core.ExternalSpeechMode.Gemini })
+        {
+            var preset = EchoType.Core.ExternalSpeechSettings.CloudPreset(mode)!;
+            var models = new List<EchoType.Core.RegisteredSpeechModel>();
+            var input = Dispatcher.InvokeAsync(() =>
+            {
+                var editor = Windows.OfType<EntryDialog>().Single(window => window.Owner == owner);
+                try
+                {
+                    editor.UpdateLayout();
+                    var controls = VisualChildren(editor).ToArray();
+                    controls.OfType<ComboBox>().Single(box => box.Items.Contains(mode.ToString())).SelectedItem = mode.ToString();
+                    var key = controls.OfType<PasswordBox>().Single();
+                    var guide = controls.OfType<Button>().Single(button => Equals(button.Content, "APIキーを取得"));
+                    if (!key.IsVisible || !guide.IsVisible ||
+                        !controls.OfType<TextBox>().Any(box => box.IsReadOnly && box.Text == preset.Endpoint))
+                        throw new InvalidOperationException("公式URLとAPIキー設定を表示できません。");
+                    key.Password = "fixture-key";
+                    controls.OfType<Button>().Single(button => Equals(button.Content, "保存")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if (editor.IsVisible) throw new InvalidOperationException("API接続を保存できません。");
+                }
+                finally { if (editor.IsVisible) editor.Close(); }
+            }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            var connection = VoiceInputSettingsWindow.EditSpeechConnection(owner, null, models);
+            await input.Task;
+            if (connection?.Settings is not { ApiKey: "fixture-key" } saved || saved.Mode != mode ||
+                models.Single().Selection.Model != preset.Model)
+                throw new InvalidOperationException("APIの接続設定と既定モデルを登録できません。");
+        }
+        Console.WriteLine("OpenAIとGeminiの公式URL、APIキー入力、取得案内、既定モデルの登録を確認しました。");
     }
 
     private static IEnumerable<DependencyObject> VisualChildren(DependencyObject parent)

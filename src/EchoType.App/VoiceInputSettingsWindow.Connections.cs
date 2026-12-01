@@ -200,24 +200,33 @@ public sealed partial class VoiceInputSettingsWindow
         return true;
     }
 
-    private static SpeechConnection? EditSpeechConnection(Window owner, SpeechConnection? original, List<RegisteredSpeechModel> models)
+    internal static SpeechConnection? EditSpeechConnection(Window owner, SpeechConnection? original, List<RegisteredSpeechModel> models)
     {
         var modes = new Dictionary<string, ExternalSpeechMode>
         {
             ["TranscriptionServer"] = ExternalSpeechMode.TranscriptionServer,
             ["speech.cpp"] = ExternalSpeechMode.SpeechCpp,
+            ["OpenAI"] = ExternalSpeechMode.OpenAI,
+            ["Gemini"] = ExternalSpeechMode.Gemini,
             ["外部サーバー（APIキーなし）"] = ExternalSpeechMode.Server,
             ["外部API（APIキーあり）"] = ExternalSpeechMode.ApiKey
         };
         var id = original?.Id ?? Guid.NewGuid();
         var mode = original is not null && modes.ContainsValue(original.Settings.Mode)
             ? original.Settings.Mode : ExternalSpeechMode.TranscriptionServer;
+        var preset = ExternalSpeechSettings.CloudPreset(mode);
+        var byProvider = new Dictionary<ExternalSpeechMode, List<RegisteredSpeechModel>>
+        {
+            [preset is null ? ExternalSpeechMode.Local : mode] = [.. models]
+        };
+        var activeModels = byProvider.Values.Single();
+        var keys = new Dictionary<ExternalSpeechMode, string>();
         TextBox name = null!, endpoint = null!;
         PasswordBox key = null!;
         SpeechConnection? updated = null;
         ExternalSpeechSettings Read() => new()
         {
-            Mode = mode, Endpoint = endpoint.Text.Trim(), ApiKey = mode == ExternalSpeechMode.ApiKey ? key.Password : ""
+            Mode = mode, Endpoint = endpoint.Text.Trim(), ApiKey = mode == ExternalSpeechMode.ApiKey || preset is not null ? key.Password : ""
         };
         var dialog = new EntryDialog(owner, original is null ? "接続の追加" : "接続・モデルの編集", () =>
         {
@@ -226,9 +235,11 @@ public sealed partial class VoiceInputSettingsWindow
         });
         name = dialog.Text("接続名", original?.Name ?? "");
         var kind = dialog.Choice("接続方式", modes.Keys, modes.First(item => item.Value == mode).Key);
-        endpoint = dialog.Text("文字起こしAPIのURL", original?.Settings.Endpoint ?? DefaultUrl(mode), 2048);
+        endpoint = dialog.Text("文字起こしAPIのURL", preset?.Endpoint ?? original?.Settings.Endpoint ?? DefaultUrl(mode), 2048);
         var password = dialog.Password("APIキー", original?.Settings.ApiKey ?? "");
         key = password.Box;
+        var openKeyPage = SettingsButton("APIキーを取得");
+        dialog.Add(openKeyPage);
         var fields = new StackPanel();
         dialog.Add(fields);
         var list = new ListBox
@@ -258,7 +269,7 @@ public sealed partial class VoiceInputSettingsWindow
 
         void UpdateList(RegisteredSpeechModel? selected)
         {
-            list.ItemsSource = models.ToArray();
+            list.ItemsSource = activeModels.ToArray();
             list.SelectedItem = selected;
             remove.IsEnabled = selected is not null;
         }
@@ -275,18 +286,42 @@ public sealed partial class VoiceInputSettingsWindow
             var serverList = mode == ExternalSpeechMode.TranscriptionServer;
             available.Visibility = refresh.Visibility = serverList ? Visibility.Visible : Visibility.Collapsed;
             manual.Visibility = serverList ? Visibility.Collapsed : Visibility.Visible;
-            password.Box.Visibility = password.Label.Visibility = mode == ExternalSpeechMode.ApiKey ? Visibility.Visible : Visibility.Collapsed;
+            endpoint.IsReadOnly = preset is not null;
+            password.Box.Visibility = password.Label.Visibility = mode == ExternalSpeechMode.ApiKey || preset is not null
+                ? Visibility.Visible : Visibility.Collapsed;
+            openKeyPage.Visibility = preset is not null ? Visibility.Visible : Visibility.Collapsed;
+            openKeyPage.ToolTip = mode == ExternalSpeechMode.OpenAI ? "OpenAI PlatformでプロジェクトのAPIキーを作成"
+                : "Google AI StudioでGemini APIキーを作成";
             UpdateAdd();
         }
         void UpdateAdd() => add.IsEnabled = mode == ExternalSpeechMode.TranscriptionServer
             ? available.SelectedItem is TranscriptionModel : !string.IsNullOrWhiteSpace(manual.Text);
         kind.SelectionChanged += (_, _) =>
         {
-            var next = modes[(string)kind.SelectedItem];
-            if (endpoint.Text.Length == 0 || endpoint.Text == DefaultUrl(mode)) endpoint.Text = DefaultUrl(next);
+            if (kind.SelectedItem is not string selected) return;
+            var next = modes[selected];
+            var nextPreset = ExternalSpeechSettings.CloudPreset(next);
+            keys[mode] = key.Password;
+            if (nextPreset is not null)
+                endpoint.Text = nextPreset.Endpoint;
+            else if (preset is not null || endpoint.Text.Length == 0 || endpoint.Text == DefaultUrl(mode))
+                endpoint.Text = original?.Settings.Mode == next ? original.Settings.Endpoint : DefaultUrl(next);
+            if (name.Text.Length == 0 || (original is null && preset is not null && name.Text == mode.ToString()))
+                name.Text = nextPreset is null ? "" : selected;
             mode = next;
+            preset = nextPreset;
+            key.Password = keys.GetValueOrDefault(mode, "");
+            var group = preset is null ? ExternalSpeechMode.Local : mode;
+            if (!byProvider.TryGetValue(group, out var registered))
+            {
+                registered = preset is null ? [] : [new(new(id, preset.Model), preset.Model)];
+                byProvider.Add(group, registered);
+            }
+            activeModels = registered;
             ClearAvailable();
+            manual.Clear();
             UpdateMode();
+            UpdateList(activeModels.FirstOrDefault());
         };
         endpoint.TextChanged += (_, _) => ClearAvailable();
         available.SelectionChanged += (_, _) => UpdateAdd();
@@ -295,8 +330,8 @@ public sealed partial class VoiceInputSettingsWindow
         remove.Click += (_, _) =>
         {
             if (list.SelectedItem is not RegisteredSpeechModel model) return;
-            models.Remove(model);
-            UpdateList(models.FirstOrDefault());
+            activeModels.Remove(model);
+            UpdateList(activeModels.FirstOrDefault());
         };
         add.Click += (_, _) =>
         {
@@ -309,14 +344,14 @@ public sealed partial class VoiceInputSettingsWindow
                 return;
             }
             var selection = new SpeechSelection(id, candidate.Id);
-            if (models.FirstOrDefault(item => item.Selection == selection) is { } existing)
+            if (activeModels.FirstOrDefault(item => item.Selection == selection) is { } existing)
             {
                 UpdateList(existing);
                 status.Text = "このモデルは登録済みです。";
                 return;
             }
             var model = new RegisteredSpeechModel(selection, candidate.Label);
-            models.Add(model);
+            activeModels.Add(model);
             UpdateList(model);
             manual.Clear();
             status.Text = "";
@@ -340,13 +375,22 @@ public sealed partial class VoiceInputSettingsWindow
             catch (Exception ex) { if (pending == request) status.Text = ex.Message; }
             finally { if (pending == request) { pending = null; refresh.IsEnabled = true; } }
         }
+        openKeyPage.Click += (_, _) =>
+        {
+            var url = mode == ExternalSpeechMode.OpenAI ? "https://platform.openai.com/api-keys" : "https://aistudio.google.com/apikey";
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (System.ComponentModel.Win32Exception) { status.Text = "ブラウザーを開けませんでした。 " + url; }
+        };
         refresh.Click += async (_, _) => await LoadModelsAsync();
         if (original?.Settings.Mode == ExternalSpeechMode.TranscriptionServer)
             dialog.Loaded += async (_, _) => await LoadModelsAsync();
         dialog.Closed += (_, _) => ClearAvailable();
         UpdateMode();
-        UpdateList(models.FirstOrDefault());
-        return dialog.ShowDialog() == true ? updated : null;
+        UpdateList(activeModels.FirstOrDefault());
+        if (dialog.ShowDialog() != true) return null;
+        models.Clear();
+        models.AddRange(activeModels);
+        return updated;
     }
 
     private static string DefaultUrl(ExternalSpeechMode mode) => mode switch

@@ -32,6 +32,8 @@ $test = '.\tests\EchoType.Tests\bin\Debug\net10.0-windows\EchoType.Tests.exe'
 
 設定の［接続・モデル管理］から接続名・方式・URL・必要なAPIキーとモデルを登録します。設定画面の「登録済みモデル」で「確定」と「即時表示」を個別に選びます。TranscriptionServerの既定URLは `http://127.0.0.1:8769/v1/audio/transcriptions` です。サーバーの起動準備が完了した後、接続の編集画面で［モデル一覧を取得］を押し、取得した候補からモデルを登録します。
 
+OpenAIとGeminiの設定手順は[クラウド音声認識の設定](speech-api.md)を参照してください。
+
 「Windows標準（デバッグ）」はモデル一覧から直接選択できます。OSにある日本語の認識エンジンを使用します。検証用WAVでの認識は `& $test --windows-speech-smoke $wav` で確認できます。
 
 ループバックではHTTP、別のPCへはHTTPSを使います。認識の受付状態とlocal／lan認証の一時トークンは `/api/health` で確認し、`/v1/models` の文字起こし候補を表示します。認識時は選んだモデルIDを変更せずに `/v1/audio/transcriptions` へ送ります。一時トークンは設定に保存しません。

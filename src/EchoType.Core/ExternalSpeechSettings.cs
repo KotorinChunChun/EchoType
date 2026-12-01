@@ -1,6 +1,6 @@
 namespace EchoType.Core;
 
-public enum ExternalSpeechMode { Local, Server, ApiKey, SpeechCpp, TranscriptionServer, WindowsDebug }
+public enum ExternalSpeechMode { Local, Server, ApiKey, SpeechCpp, TranscriptionServer, WindowsDebug, OpenAI, Gemini }
 
 public sealed record ExternalSpeechSettings
 {
@@ -10,6 +10,15 @@ public sealed record ExternalSpeechSettings
     public string ApiKey { get; init; } = "";
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Enabled => Mode != ExternalSpeechMode.Local;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool RequiresApiKey => Mode is ExternalSpeechMode.ApiKey or ExternalSpeechMode.OpenAI or ExternalSpeechMode.Gemini;
+
+    public static ExternalSpeechSettings? CloudPreset(ExternalSpeechMode mode) => mode switch
+    {
+        ExternalSpeechMode.OpenAI => new() { Mode = mode, Endpoint = "https://api.openai.com/v1/audio/transcriptions", Model = "gpt-transcribe" },
+        ExternalSpeechMode.Gemini => new() { Mode = mode, Endpoint = "https://generativelanguage.googleapis.com/v1beta/interactions", Model = "gemini-3.5-flash" },
+        _ => null
+    };
 
     public static ExternalSpeechSettings SpeechCppDefault { get; } = new()
     {
@@ -29,6 +38,7 @@ public sealed record ExternalSpeechSettings
 
     public Uri ValidateAddress()
     {
+        if (CloudPreset(Mode) is { } preset) return new(preset.Endpoint);
         if (Mode is not (ExternalSpeechMode.Server or ExternalSpeechMode.ApiKey or ExternalSpeechMode.SpeechCpp or ExternalSpeechMode.TranscriptionServer) ||
             !Uri.TryCreate(Endpoint, UriKind.Absolute, out var uri) || string.IsNullOrEmpty(uri.Host) ||
             !(uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)) ||
@@ -46,8 +56,8 @@ public sealed record ExternalSpeechSettings
     public Uri ValidateConnection()
     {
         var uri = ValidateAddress();
-        if (Mode == ExternalSpeechMode.ApiKey && (string.IsNullOrEmpty(ApiKey) || ApiKey.Length > 4096 || ApiKey.Any(c => c is < '!' or > '~')))
-            throw new InvalidOperationException("外部認識のAPIキーを確認してください。");
+        if (RequiresApiKey && (string.IsNullOrEmpty(ApiKey) || ApiKey.Length > 4096 || ApiKey.Any(c => c is < '!' or > '~')))
+            throw new InvalidOperationException("接続・モデル管理で、この接続のAPIキーを入力してください。");
         return uri;
     }
 

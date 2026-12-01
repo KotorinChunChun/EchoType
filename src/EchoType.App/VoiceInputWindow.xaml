@@ -1,7 +1,7 @@
 <Window x:Class="EchoType.App.VoiceInputWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="EchoType" Width="1080" Height="850" MinWidth="240" MinHeight="180" Topmost="True"
+ Width="1080" Height="850" MinWidth="240" MinHeight="180" Topmost="True"
  FontFamily="Yu Gothic UI" FontSize="14" Background="#F5F8F8" Foreground="#18353A">
  <Window.Resources><Style x:Key="AutomaticToggleStyle" TargetType="ToggleButton">
       <Setter Property="Foreground" Value="#18353A"/><Setter Property="Background" Value="#F7FAFA"/><Setter Property="BorderBrush" Value="#9EBAB4"/>

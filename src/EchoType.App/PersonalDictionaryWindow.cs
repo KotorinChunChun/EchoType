@@ -6,7 +6,7 @@ internal sealed class PersonalDictionaryWindow : Window
 {
     public PersonalDictionaryWindow(VoiceInputController controller, string wrong = "", string correct = "")
     {
-        Title = "個人辞書"; Width = 760; Height = 450; WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Title = WindowTitle.Create("個人辞書"); Width = 760; Height = 450; WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var store = controller.PersonalizationStore;
         var layout = new DockPanel { Margin = new Thickness(16) }; Content = layout;
         var buttons = new WrapPanel(); DockPanel.SetDock(buttons, Dock.Bottom); layout.Children.Add(buttons);

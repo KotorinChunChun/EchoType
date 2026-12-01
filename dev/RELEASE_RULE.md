@@ -1,5 +1,20 @@
 # 配布手順
 
-PowerShell 7 で `pwsh -NoProfile -File dev/scripts/build.ps1` を実行します。`release/v0.1.0` のフォルダー全体がローカル配布物です。必要な版番号は `Directory.Build.props` で管理します。配布物、モデル、実データは Git の対象外です。
+PowerShell 7 で `pwsh -NoProfile -File dev/scripts/build.ps1` を実行します。`Directory.Build.props` の `Version`、`tool.json` の `version` と `executable` に同じ製品版を指定します。ビルドは `release/v<製品版>` へ発行し、製品定義とREADMEも同梱します。配布物、モデル、実データはGitの対象外です。
 
-[開発者ガイド](../docs/DEVELOPERS_GUIDE.md) の契約試験と分離デスクトップでの起動試験を確認してから引き渡します。署名・インストール・外部への成果物公開はそれぞれ別の工程です。
+[開発者ガイド](../docs/DEVELOPERS_GUIDE.md)の契約試験と分離デスクトップでの起動試験を行います。KotorinToysの `dev/scripts/prepare-inno.ps1` で固定版のInno Setupを準備し、配布入力の `maintenance` フォルダーに検証済みの `KotorinToys.Maintenance` 発行物を置きます。Windows SDKのSignToolと、現在のWindowsユーザーに登録済みのEchoType開発用証明書を指定します。
+
+```powershell
+cd C:\develop\KotorinToys\tools\EchoType
+pwsh -NoProfile -File dev/scripts/build-installer.ps1 -Payload 'release/v<製品版>' `
+  -KotorinToysRoot 'C:\develop\KotorinToys' -SignTool '<Windows SDKのsigntool.exeのパス>' `
+  -CertificateThumbprint '<既存の開発用証明書の拇印>'
+```
+
+署名・時刻印付きの `EchoType-<製品版>-setup.exe` と `EchoType-SHA256SUMS.txt` は、版系列の `dev/history/vX.Y.Z/logs/<実行識別子>/` に出力します。Innoの製品IDは `KotorinToys.EchoType` です。セットアップとアンインストーラーの署名、台帳との照合、初回導入と上書きでの版・設定・履歴を公開前に確認します。
+
+## 訂正公開
+
+[KotorinToys共通の訂正公開手順](https://github.com/KotorinChunChun/KotorinToys/blob/main/docs/development/corrected-releases.md)に従います。軽微な不具合や配布物を修正するときは同じ `vX.Y.Z` ブランチを使い、初回は `vX.Y.Z.1`、以降は第4成分を1つ増やします。一度公開した番号は再利用せず、公開前の作り直しは同じ番号を使います。修正は `main` にも反映します。
+
+公開前に旧Releaseの本文と通常版・開発版の区分を控え、旧Releaseを取り下げます。旧タグは保持し、本体の取り下げ台帳と公開索引に反映します。訂正版では旧版の配布区分を引き継ぎ、現在の仕様・資産・Microsoft Edgeでのダウンロード手順に合わせて本文を更新します。KotorinToysで初めて4成分の非MSIX版を公開する前に、4成分対応済みの本体を利用者へ届けます。

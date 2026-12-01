@@ -23,6 +23,7 @@ public partial class VoiceInputWindow : Window
     public VoiceInputWindow(VoiceInputController controller, VoiceInputSettings settings)
     {
         InitializeComponent(); _controller = controller;
+        Title = WindowTitle.Create();
         UnsentDrafts.ItemsSource = controller.UnsentDraftHistory;
         InitializePlacement(settings);
         StatusText.Text = settings.GetRecordingShortcut().Label() + "を1秒以上押したまま話し、離すと文字起こしします。";

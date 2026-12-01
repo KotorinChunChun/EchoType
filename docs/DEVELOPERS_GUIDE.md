@@ -7,7 +7,7 @@ cd C:\develop\KotorinToys\tools\EchoType
 pwsh -NoProfile -File dev/scripts/build.ps1
 ```
 
-出力先は `release/v0.1.0` です。依存を取得済みでネット接続できない場合は `-Offline` を指定します。
+出力先は `release/v<製品版>` です。例えば初回版は `release/v0.1.0`、その訂正版は `release/v0.1.0.1` になります。依存を取得済みでネット接続できない場合は `-Offline` を指定します。[署名付きセットアップと訂正公開の手順](../dev/RELEASE_RULE.md)も参照できます。
 
 ```powershell
 cd C:\develop\KotorinToys\tools\EchoType

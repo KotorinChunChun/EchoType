@@ -6,7 +6,7 @@ internal sealed class VoiceProfilesWindow : Window
 {
     public VoiceProfilesWindow(VoiceInputController controller)
     {
-        Title = "アプリ別設定"; Width = 780; Height = 480; WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Title = WindowTitle.Create("アプリ別設定"); Width = 780; Height = 480; WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var store = controller.PersonalizationStore;
         var layout = new DockPanel { Margin = new Thickness(16) }; Content = layout;
         var buttons = new WrapPanel(); DockPanel.SetDock(buttons, Dock.Bottom); layout.Children.Add(buttons);

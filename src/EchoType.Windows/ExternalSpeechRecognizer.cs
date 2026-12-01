@@ -23,19 +23,21 @@ public static class ExternalSpeechRecognizer
         settings.Mode is ExternalSpeechMode.SpeechCpp or ExternalSpeechMode.TranscriptionServer &&
         Uri.TryCreate(settings.Endpoint, UriKind.Absolute, out var endpoint) && endpoint.IsLoopback ? LoopbackConnection : Connection;
 
-    internal static async Task<AsrResult> RecognizeAsync(HttpClient connection, byte[] wave, ExternalSpeechSettings settings, CancellationToken cancellation)
+    internal static async Task<AsrResult> RecognizeAsync(HttpClient connection, byte[] wave, ExternalSpeechSettings settings,
+        CancellationToken cancellation, string? cloudKeyDirectory = null)
     {
         var watch = Stopwatch.StartNew();
         const string engine = AsrEngines.ExternalTranscription;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(TimeSpan.FromSeconds(90));
         using var request = new HttpRequestMessage(HttpMethod.Post, settings.ValidateEndpoint());
+        var apiKey = CloudSpeechKeys.Resolve(settings, cloudKeyDirectory);
         if (settings.Mode == ExternalSpeechMode.Gemini)
         {
             // インラインのBase64とJSONを含めてGeminiの20 MB制限内に収める。
             if (wave.Length > 14_900_000)
                 return new(engine, "", watch.Elapsed.TotalSeconds, "Geminiの送信サイズ上限を超えています。録音を短く分けてください。");
-            request.Headers.Add("x-goog-api-key", settings.ApiKey);
+            request.Headers.Add("x-goog-api-key", apiKey);
             request.Headers.Add("Api-Revision", "2026-05-20");
             request.Content = JsonContent.Create(new
             {
@@ -60,7 +62,7 @@ public static class ExternalSpeechRecognizer
             request.Content = form;
         }
         if (settings.Mode is ExternalSpeechMode.ApiKey or ExternalSpeechMode.OpenAI)
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
         try
         {
             if (settings.Mode == ExternalSpeechMode.TranscriptionServer)

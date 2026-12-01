@@ -168,6 +168,8 @@ internal static class ExternalSpeechTests
     {
         var openAi = ExternalSpeechSettings.CloudPreset(ExternalSpeechMode.OpenAI)! with { ApiKey = "fixture-openai" };
         var gemini = ExternalSpeechSettings.CloudPreset(ExternalSpeechMode.Gemini)! with { ApiKey = "fixture-gemini" };
+        var keyDirectory = Path.Combine(root, "cloud-key-files");
+        Directory.CreateDirectory(keyDirectory);
         byte[] wave = [1, 2, 3];
         using var http = new HttpClient(new TestHandler(async request =>
         {
@@ -200,22 +202,31 @@ internal static class ExternalSpeechTests
         foreach (var settings in new[] { openAi, gemini })
         {
             var result = await ExternalSpeechRecognizer.RecognizeAsync(http, wave,
-                settings with { Endpoint = "https://ignored.example.test/" }, CancellationToken.None);
+                settings with { Endpoint = "https://ignored.example.test/" }, CancellationToken.None, keyDirectory);
             Require(result.Succeeded && result.Text == settings.Mode + "の試験", "公式URLへ固定し文字起こし本文だけを取得");
             try
             {
-                (settings with { ApiKey = "" }).ValidateForRecognition();
+                CloudSpeechKeys.Resolve(settings with { ApiKey = "" }, keyDirectory);
                 throw new Exception("APIキーのないクラウド接続を許可しました");
             }
             catch (InvalidOperationException error) when (error.Message.Contains("APIキー", StringComparison.Ordinal)) { }
         }
+        foreach (var settings in new[] { openAi, gemini })
+        {
+            var plain = System.Text.Encoding.Unicode.GetBytes(settings.ApiKey);
+            try { File.WriteAllBytes(Path.Combine(keyDirectory, settings.Mode + ".dpapi"), SecureStore.Protect(plain)); }
+            finally { Array.Clear(plain); }
+            var result = await ExternalSpeechRecognizer.RecognizeAsync(http, wave,
+                settings with { ApiKey = "" }, CancellationToken.None, keyDirectory);
+            Require(result.Succeeded && result.Text == settings.Mode + "の試験", "DPAPIで保存したキーだけで認証する");
+        }
         using var denied = new HttpClient(new TestHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden)
             { Content = new StringContent(gemini.ApiKey) })));
-        var errorResult = await ExternalSpeechRecognizer.RecognizeAsync(denied, wave, gemini, CancellationToken.None);
+        var errorResult = await ExternalSpeechRecognizer.RecognizeAsync(denied, wave, gemini, CancellationToken.None, keyDirectory);
         Require(!errorResult.Succeeded && errorResult.Error.Contains("403") && !errorResult.Error.Contains(gemini.ApiKey), "権限エラーにキーを表示しない");
         using var incomplete = new HttpClient(new TestHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             { Content = new StringContent("""{"status":"failed","steps":[]}""") })));
-        Require(!(await ExternalSpeechRecognizer.RecognizeAsync(incomplete, wave, gemini, CancellationToken.None)).Succeeded,
+        Require(!(await ExternalSpeechRecognizer.RecognizeAsync(incomplete, wave, gemini, CancellationToken.None, keyDirectory)).Succeeded,
             "Geminiの未完了応答を文字起こしとして採用しない");
 
         using var store = new SecureStore(new AgentPaths(Path.Combine(root, "cloud-speech")));
@@ -223,11 +234,13 @@ internal static class ExternalSpeechTests
         var previewId = Guid.NewGuid();
         store.SaveVoiceInputSettings(new()
         {
-            SpeechConnections = [new(finalId, "OpenAI", openAi with { Model = "" }), new(previewId, "Gemini", gemini with { Model = "" })],
+            SpeechConnections = [new(finalId, "OpenAI", openAi with { Model = "", ApiKey = "" }),
+                new(previewId, "Gemini", gemini with { Model = "", ApiKey = "" })],
             FinalSelection = new(finalId, openAi.Model), PreviewSelection = new(previewId, gemini.Model), LiveDisplayEnabled = true
         });
         var restored = store.LoadVoiceInputSettings();
-        Require(restored.FinalSpeech() == openAi && restored.PreviewSpeech() == gemini, "APIキーとモデルを確定と即時表示で独立して復元");
+        Require(restored.FinalSpeech() == (openAi with { ApiKey = "" }) && restored.PreviewSpeech() == (gemini with { ApiKey = "" }),
+            "キーを重複保存せず、確定と即時表示のモデルを独立して復元");
     }
 
     private static void Require(bool condition, string message)

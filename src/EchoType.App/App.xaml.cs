@@ -207,10 +207,9 @@ public partial class App : Application
                     controls.OfType<ComboBox>().Single(box => box.Items.Contains(mode.ToString())).SelectedItem = mode.ToString();
                     var key = controls.OfType<PasswordBox>().Single();
                     var guide = controls.OfType<Button>().Single(button => Equals(button.Content, "APIキーを取得"));
-                    if (!key.IsVisible || !guide.IsVisible ||
+                    if (key.IsVisible || !guide.IsVisible ||
                         !controls.OfType<TextBox>().Any(box => box.IsReadOnly && box.Text == preset.Endpoint))
                         throw new InvalidOperationException("公式URLとAPIキー設定を表示できません。");
-                    key.Password = "fixture-key";
                     controls.OfType<Button>().Single(button => Equals(button.Content, "保存")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     if (editor.IsVisible) throw new InvalidOperationException("API接続を保存できません。");
                 }
@@ -218,11 +217,11 @@ public partial class App : Application
             }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             var connection = VoiceInputSettingsWindow.EditSpeechConnection(owner, null, models);
             await input.Task;
-            if (connection?.Settings is not { ApiKey: "fixture-key" } saved || saved.Mode != mode ||
+            if (connection?.Settings is not { ApiKey: "" } saved || saved.Mode != mode ||
                 models.Single().Selection.Model != preset.Model)
                 throw new InvalidOperationException("APIの接続設定と既定モデルを登録できません。");
         }
-        Console.WriteLine("OpenAIとGeminiの公式URL、APIキー入力、取得案内、既定モデルの登録を確認しました。");
+        Console.WriteLine("OpenAIとGeminiの公式URL、APIキーの取得案内、既定モデルの登録を確認しました。");
     }
 
     private static IEnumerable<DependencyObject> VisualChildren(DependencyObject parent)

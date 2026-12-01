@@ -56,10 +56,13 @@ public sealed record ExternalSpeechSettings
     public Uri ValidateConnection()
     {
         var uri = ValidateAddress();
-        if (RequiresApiKey && (string.IsNullOrEmpty(ApiKey) || ApiKey.Length > 4096 || ApiKey.Any(c => c is < '!' or > '~')))
+        if ((Mode == ExternalSpeechMode.ApiKey || RequiresApiKey && !string.IsNullOrEmpty(ApiKey)) && !IsValidApiKey(ApiKey))
             throw new InvalidOperationException("接続・モデル管理で、この接続のAPIキーを入力してください。");
         return uri;
     }
+
+    public static bool IsValidApiKey(string? value) =>
+        value is { Length: > 0 and <= 4096 } && value.All(c => c is >= '!' and <= '~');
 
     public Uri ValidateEndpoint()
     {

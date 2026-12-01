@@ -226,7 +226,10 @@ public sealed partial class VoiceInputSettingsWindow
         SpeechConnection? updated = null;
         ExternalSpeechSettings Read() => new()
         {
-            Mode = mode, Endpoint = endpoint.Text.Trim(), ApiKey = mode == ExternalSpeechMode.ApiKey || preset is not null ? key.Password : ""
+            Mode = mode,
+            Endpoint = endpoint.Text.Trim(),
+            ApiKey = mode == ExternalSpeechMode.ApiKey ? key.Password
+                : preset is not null && original?.Settings.Mode == mode ? original.Settings.ApiKey : ""
         };
         var dialog = new EntryDialog(owner, original is null ? "接続の追加" : "接続・モデルの編集", () =>
         {
@@ -236,7 +239,7 @@ public sealed partial class VoiceInputSettingsWindow
         name = dialog.Text("接続名", original?.Name ?? "");
         var kind = dialog.Choice("接続方式", modes.Keys, modes.First(item => item.Value == mode).Key);
         endpoint = dialog.Text("文字起こしAPIのURL", preset?.Endpoint ?? original?.Settings.Endpoint ?? DefaultUrl(mode), 2048);
-        var password = dialog.Password("APIキー", original?.Settings.ApiKey ?? "");
+        var password = dialog.Password("APIキー", mode == ExternalSpeechMode.ApiKey ? original?.Settings.ApiKey ?? "" : "");
         key = password.Box;
         var openKeyPage = SettingsButton("APIキーを取得");
         dialog.Add(openKeyPage);
@@ -287,11 +290,11 @@ public sealed partial class VoiceInputSettingsWindow
             available.Visibility = refresh.Visibility = serverList ? Visibility.Visible : Visibility.Collapsed;
             manual.Visibility = serverList ? Visibility.Collapsed : Visibility.Visible;
             endpoint.IsReadOnly = preset is not null;
-            password.Box.Visibility = password.Label.Visibility = mode == ExternalSpeechMode.ApiKey || preset is not null
+            password.Box.Visibility = password.Label.Visibility = mode == ExternalSpeechMode.ApiKey
                 ? Visibility.Visible : Visibility.Collapsed;
             openKeyPage.Visibility = preset is not null ? Visibility.Visible : Visibility.Collapsed;
-            openKeyPage.ToolTip = mode == ExternalSpeechMode.OpenAI ? "OpenAI PlatformでプロジェクトのAPIキーを作成"
-                : "Google AI StudioでGemini APIキーを作成";
+            openKeyPage.ToolTip = (mode == ExternalSpeechMode.OpenAI ? "OpenAI Platform" : "Google AI Studio") +
+                @"で作成し、PowerShellのキー入力画面で C:\AI\env\EchoType に保存";
             UpdateAdd();
         }
         void UpdateAdd() => add.IsEnabled = mode == ExternalSpeechMode.TranscriptionServer

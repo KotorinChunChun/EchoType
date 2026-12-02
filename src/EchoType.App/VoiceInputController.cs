@@ -159,6 +159,8 @@ public sealed partial class VoiceInputController
     public void Open()
     {
         if (_stopping || _sessionLocked || _paused) return;
+        if (_window?.IsVisible != true && _capture is null)
+            _recordingOrigin = VoiceInputTarget.CaptureFocusStamp();
         if (_capture is null) SelectApplication((_target ?? _lastExternal)?.ApplicationPath ?? "");
         TrackTarget();
         var session = EnsureSession();
@@ -169,13 +171,13 @@ public sealed partial class VoiceInputController
         var wasVisible = _window.IsVisible;
         if (!wasVisible) _window.ResetFormattingDiff();
         if (!wasVisible && Settings.ReplaceTargetText && !_reediting) _loadedTarget = null;
-        _window.ShowActivated = true; _window.Show();
+        _window.SetOverlayActivation(true); _window.Show();
         if (ReplaceRequested && _target is not null && !ReplacementReady) Track(LoadTargetTextAsync(_target));
         if (!wasVisible || !ReferenceEquals(_placedTarget, _target)) { _placedTarget = _target; Track(_window.PlaceNearTargetAsync(_target)); }
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
-        VisibilityChanged(); UpdateMeter(); _window.FocusDraft();
+        VisibilityChanged(); UpdateMeter();
         ApplyFinalResults(session);
-        if (_target is null && _lastExternalFocus.Window != 0 && _monitorTargets)
+        if (_capture is null && _target is null && _lastExternalFocus.Window != 0 && _monitorTargets)
             Track(CaptureTargetForOpenAsync(session, _lastExternalFocus, ++_targetCaptureVersion));
     }
     public void OpenSettings()
@@ -210,7 +212,7 @@ public sealed partial class VoiceInputController
     public void VisibilityChanged()
     {
         if (_stopping || _paused || _noAudio || _window?.IsVisible != true) { StopMonitor(); return; }
-        if (_capture is not null || _inputMonitor is not null) return;
+        if (_capture is not null || _inputMonitor is not null || _testingMicrophone) return;
         try
         {
             var device = ResolveDevice(); _recordingDevice = device.Name;
@@ -249,7 +251,7 @@ public sealed partial class VoiceInputController
     }
     private void BeginRecording(VoiceInputTarget.FocusStamp stamp)
     {
-        if (!Settings.Enabled || _noAudio || _busy || _automaticSending || _capture is not null || _window?.SettingsOpen == true || _traySettings is not null) return;
+        if (!Settings.Enabled || _noAudio || _busy || _automaticSending || _testingMicrophone || _capture is not null || _window?.SettingsOpen == true || _traySettings is not null) return;
         if (stamp.Window != 0) SelectApplication(VoiceInputTarget.ApplicationForWindow(stamp.Window));
         _automaticCancellation?.Cancel();
         var keepAutomaticTarget = Settings.AutomaticInput && _automaticEntries.Count > 0;
@@ -284,12 +286,15 @@ public sealed partial class VoiceInputController
             });
             capture.LimitReached += () => _dispatcher.BeginInvoke(() => { if (ReferenceEquals(_recording, recording)) { _keyboard?.Reset(); ReleaseRecording(true); } });
             capture.Interrupted += () => _dispatcher.BeginInvoke(() => { if (ReferenceEquals(_recording, recording)) { ReleaseRecording(false); Say("マイク停止により今回の録音を破棄しました。"); } });
-            capture.Start(); _meterTimer.Start(); RefreshState(); _window?.ResetLive();
-            if (stamp.Window != 0 && !keepAutomaticTarget)
-            {
-                _target = null; Track(CaptureTargetAndShowAsync(recording, stamp));
-            }
-            else { OpenForRecording(stamp); SayRecording(entry); }
+            capture.Start(); _meterTimer.Start();
+            var captureTarget = stamp.Window != 0 && !keepAutomaticTarget;
+            if (captureTarget) _target = null;
+            OpenForRecording(stamp);
+            _window?.ResetLive();
+            _window?.ShowRecognition("録音中");
+            RefreshState(); SayRecording(entry);
+            if (Settings.RecordingFeedbackSound) System.Media.SystemSounds.Asterisk.Play();
+            if (captureTarget) Track(CaptureTargetAndShowAsync(recording, stamp));
         }
         catch (Exception ex)
         {
@@ -306,7 +311,11 @@ public sealed partial class VoiceInputController
             _recordingOrigin = stamp;
         Open();
     }
-    private void SayRecording(VoiceInputLogEntry entry) => Say($"録音 #{entry.Number} … 録音キーを離すと全文認識。認識中も次の録音を開始できます。");
+    private void SayRecording(VoiceInputLogEntry entry)
+    {
+        if (_window is { IsCompactDisplay: true } window) window.SetStatus("");
+        else Say($"録音 #{entry.Number} … 録音キーを離すと全文認識。認識中も次の録音を開始できます。");
+    }
     private async Task CaptureTargetAndShowAsync(Recording recording, VoiceInputTarget.FocusStamp stamp)
     {
         var version = ++_targetCaptureVersion;
@@ -320,8 +329,15 @@ public sealed partial class VoiceInputController
         catch (Exception ex) { if (Current(recording.Session)) _targetError = ex.Message; }
         finally
         {
-            if (Current(recording.Session) && version == _targetCaptureVersion && VoiceInputTarget.IsOwnOrExpectedForeground(stamp.Window))
-            { OpenForRecording(stamp); _window!.ShowLive(recording.Entry.LiveText); if (_capture is not null) SayRecording(recording.Entry); }
+            if (Current(recording.Session) && version == _targetCaptureVersion && VoiceInputTarget.IsOwnOrExpectedForeground(stamp.Window) &&
+                _window is { IsVisible: true } window)
+            {
+                window.ShowTarget(_target, _targetError);
+                _placedTarget = _target;
+                Track(window.PlaceNearTargetAsync(_target));
+                if (ReplaceRequested && _target is not null && !ReplacementReady) Track(LoadTargetTextAsync(_target));
+                window.ShowLive(recording.Entry.LiveText);
+            }
             if (version == _targetCaptureVersion) { _automaticTargetPending = false; TryAutomaticInput(); }
         }
     }
@@ -330,6 +346,7 @@ public sealed partial class VoiceInputController
         var recording = _recording; if (recording is null) return;
         _recording = null; _capture = null;
         recording.Entry.Status = keep ? "音声確定中" : "破棄中"; recording.Entry.Changed();
+        _window?.ShowRecognition(keep ? "文字起こし待ち" : "録音を中止しました");
         _window?.ShowLive(recording.Entry.LiveText);
         // StopAsyncは最初のawaitまでに入力受付を止める。次の録音は別のIWaveInで受け付ける。
         Track(FinishRecordingAsync(recording, keep)); RefreshState();
@@ -344,7 +361,17 @@ public sealed partial class VoiceInputController
             recording.Capture.Dispose();
             if (!Current(session)) return;
             VisibilityChanged();
-            if (segment is null) { entry.DraftHandled = true; entry.Status = "短押し・中止で破棄"; _automaticEntries.RemoveAll(item => ReferenceEquals(item.Entry, entry)); return; }
+            if (segment is null)
+            {
+                entry.DraftHandled = true; entry.Status = "短押し・中止で破棄";
+                _automaticEntries.RemoveAll(item => ReferenceEquals(item.Entry, entry));
+                if (_capture is null && ReferenceEquals(session.Entries.LastOrDefault(), entry) && _window is { IsVisible: true } window)
+                {
+                    Say(keep ? "マイクから音声を取得できませんでした。" : "録音を破棄しました。1秒以上押して話してください。");
+                    window.KeepFeedbackVisible(() => MaybeCloseEmpty(session));
+                }
+                return;
+            }
             entry.Seconds = segment.Seconds;
             var recognitionSettings = recording.Settings;
             entry.Metadata = segment with { Wave = [] }; entry.RecognitionSettings = recognitionSettings;
@@ -441,7 +468,7 @@ public sealed partial class VoiceInputController
 
     private void MaybeCloseEmpty(VoiceInputSession session)
     {
-        if (TemporarilyPinned || !Current(session) || _capture is not null || session.Entries.Any(e => !e.Finished || !e.LiveFinished)) return;
+        if (TemporarilyPinned || _window?.IsFeedbackVisible == true || !Current(session) || _capture is not null || session.Entries.Any(e => !e.Finished || !e.LiveFinished)) return;
         if (session.Entries.Any(e => e.LiveText.Length > 0 || e.LiveError.Length > 0 || e.Results.Any(r => r.Text.Length > 0 || r.Error is { Length: > 0 }))) return;
         if (!string.IsNullOrWhiteSpace(_window?.DraftText)) return;
         Dismiss();

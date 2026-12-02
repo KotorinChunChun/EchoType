@@ -24,6 +24,7 @@ public sealed partial class VoiceInputController
         if (paused)
         {
             _window?.CloseSettings();
+            _traySettings?.Close();
             Dismiss();
             _lastExternal = null;
             _lastExternalFocus = default;

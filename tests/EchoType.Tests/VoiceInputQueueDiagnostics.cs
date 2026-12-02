@@ -3,8 +3,10 @@ using EchoType.Core;
 using EchoType.Windows;
 using NAudio.Wave;
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 
 internal static class VoiceInputQueueDiagnostics
 {
@@ -58,12 +60,24 @@ internal static class VoiceInputQueueDiagnostics
                         });
                     controller.Status += message => Console.WriteLine(message);
                     await armed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                    var originalEditor = new TextBox { Text = "開始前の入力欄" };
+                    var original = new Window { Content = originalEditor, Width = 320, Height = 180 };
+                    original.Show(); original.Activate(); originalEditor.Focus();
+                    var active = GetActiveWindow();
                     async Task Record(int number, bool previewVisible)
                     {
                         keys[0xA2] = keys[0xA0] = true;
                         var window = app.Windows.OfType<VoiceInputWindow>().SingleOrDefault();
                         await Until(() => (window = app.Windows.OfType<VoiceInputWindow>().SingleOrDefault())?.IsVisible == true &&
                             ((FrameworkElement)window.FindName("RecordingTint")).Visibility == Visibility.Visible);
+                        if (number == 1)
+                        {
+                            var handle = new WindowInteropHelper(window!).Handle;
+                            Require(window!.IsPassiveOverlay && (GetWindowLong(handle, -20) & 0x08000000) != 0 &&
+                                SendMessage(handle, 0x0021, 0, 0) == 3, "録音キーで開いた画面はクリックでも前面化しない");
+                            window.FocusDraft();
+                            Require(GetActiveWindow() == active && active != handle, "録音開始後もスレッドのアクティブ窓を変更しない");
+                        }
                         inputs.Last().Feed(Enumerable.Repeat((byte)number, 48000).ToArray());
                         await Task.Delay(125);
                         var live = (FrameworkElement)window!.FindName("LiveGroup");
@@ -79,6 +93,7 @@ internal static class VoiceInputQueueDiagnostics
                         await Until(() => ((FrameworkElement)window.FindName("RecordingTint")).Visibility == Visibility.Collapsed);
                     }
                     await Record(1, false);
+                    original.Close();
                     var voiceWindow = app.Windows.OfType<VoiceInputWindow>().Single();
                     var editor = (TextBox)voiceWindow.FindName("Editor");
                     var status = (TextBlock)voiceWindow.FindName("RecognitionText");
@@ -94,6 +109,13 @@ internal static class VoiceInputQueueDiagnostics
                     await Until(() => editor.Text == "確定1確定2");
                     Require(status.Text.Contains("fixture-final"), "確定結果と確定モデル名を表示");
                     controller.SaveSettings(controller.Settings with { LiveDisplayEnabled = true });
+                    controller.SaveSettings(controller.Settings with { CompactOverlay = true, RecordingFeedbackSound = true });
+                    Require(store.LoadVoiceInputSettings() is { CompactOverlay: true, RecordingFeedbackSound: true } &&
+                        voiceWindow.Width == 440 && ((FrameworkElement)voiceWindow.FindName("CapturePanel")).Visibility == Visibility.Collapsed &&
+                        ((FrameworkElement)voiceWindow.FindName("LiveGroup")).Visibility == Visibility.Visible && editor.Text == "確定1確定2",
+                        "最小表示と開始音を保存し、本文と設定済みの即時表示を保持する");
+                    controller.SaveSettings(controller.Settings with { CompactOverlay = false, RecordingFeedbackSound = false });
+                    Require(((FrameworkElement)voiceWindow.FindName("CapturePanel")).Visibility == Visibility.Visible, "通常表示へ戻せる");
                     voiceWindow.Close();
                     Require(!voiceWindow.IsVisible, "閉じる操作で格納");
                     controller.Open();
@@ -131,6 +153,15 @@ internal static class VoiceInputQueueDiagnostics
                     controller.Open(); gates[4].SetResult();
                     await Task.Delay(250);
                     Require(grid.Items.Count == 0 && editor.Text == "", "中止した認識の遅延結果を次回に混ぜない");
+                    var micTask = controller.CaptureSpeechTestAsync(false, _ => { }, CancellationToken.None);
+                    inputs.Last().Feed(Enumerable.Repeat((byte)32, 4800).ToArray());
+                    var (_, micPeak, micSample) = await micTask;
+                    Require(micPeak > .1 && micSample is null, "マイク単体テストはレベルを計測し音声ファイルを返さない");
+                    var transcriptionTask = controller.CaptureSpeechTestAsync(true, _ => { }, CancellationToken.None);
+                    inputs.Last().Feed(Enumerable.Repeat((byte)32, 4800).ToArray());
+                    var (_, samplePeak, testSample) = await transcriptionTask;
+                    Require(samplePeak > .1 && testSample?.Wave.Length > 4800 && calls.Values.Sum() == 5,
+                        "別経路の試験録音にはWAVがあり通常の録音キューや認識に混ざらない");
                     await controller.StopAsync(); controller = null;
                     await CheckTemporaryPinAsync(app);
                     code = 0;
@@ -144,6 +175,9 @@ internal static class VoiceInputQueueDiagnostics
             }); app.Run();
         }); thread.SetApartmentState(ApartmentState.STA); thread.Start(); thread.Join(); return code;
     }
+    [DllImport("user32.dll")] private static extern nint GetActiveWindow();
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint window, int index);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint SendMessage(nint window, int message, nint wParam, nint lParam);
     private static async Task CheckTemporaryPinAsync(Application app)
     {
         using var store = new SecureStore(new AgentPaths(Path.Combine(AppContext.BaseDirectory, "test-output", "voice-pin-" + Guid.NewGuid().ToString("N"))));

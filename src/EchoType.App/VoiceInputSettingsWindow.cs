@@ -33,6 +33,9 @@ public sealed partial class VoiceInputSettingsWindow : Window
         PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; Close(); } };
         var enabled = new CheckBox { Content = "録音キーを有効にする", IsChecked = settings.Enabled, Margin = new Thickness(0, 4, 0, 6) };
         panel.Children.Add(enabled);
+        var compact = new CheckBox { Content = "最小表示", IsChecked = settings.CompactOverlay, Margin = new Thickness(0, 0, 0, 5), ToolTip = "状態・本文・主な操作だけを表示" };
+        var feedback = new CheckBox { Content = "録音開始音", IsChecked = settings.RecordingFeedbackSound, Margin = new Thickness(0, 0, 0, 5) };
+        panel.Children.Add(compact); panel.Children.Add(feedback);
         var personalize = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) }; panel.Children.Add(personalize);
         var profile = SettingsButton("アプリ別設定");
         profile.Click += (_, _) => { new VoiceProfilesWindow(controller) { Owner = this }.ShowDialog(); DialogResult = false; };
@@ -73,7 +76,7 @@ public sealed partial class VoiceInputSettingsWindow : Window
         var seconds = Field(panel, "最大録音秒数（2〜300秒）", settings.MaximumSeconds.ToString());
         var gap = Field(panel, "入力欄との間隔（0〜200）", settings.TargetGap.ToString());
         System.Windows.Automation.AutomationProperties.SetAutomationId(gap, "VoiceTargetGap");
-        var readSpeech = AddSpeechSettings(speechPanel, settings);
+        var readSpeech = AddSpeechSettings(speechPanel, settings, controller);
         var prompt = Field(formattingPanel, "整形プロンプト", settings.FormattingPrompt, 8000);
         prompt.Height = 125; prompt.AcceptsReturn = true; prompt.TextWrapping = TextWrapping.Wrap; prompt.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         var defaults = SettingsButton("既定に戻す");
@@ -96,6 +99,7 @@ public sealed partial class VoiceInputSettingsWindow : Window
                 controller.SaveSettings(readSpeech(controller.Settings) with
                 {
                     Enabled = enabled.IsChecked == true, MaximumSeconds = maximum,
+                    CompactOverlay = compact.IsChecked == true, RecordingFeedbackSound = feedback.IsChecked == true,
                     TargetGap = targetGap,
                     FormattingPrompt = prompt.Text, SimpleFormattingPrompt = simple.Text,
                     RecordingShortcut = new((VoiceModifierSide)controlKey.SelectedValue, (VoiceModifierSide)shiftKey.SelectedValue,

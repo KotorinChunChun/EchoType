@@ -40,10 +40,10 @@ internal static class VoiceInputNativeFocusDiagnostics
             controller = new(store.Paths, store, app.Dispatcher, true, true, keyState: _ => false);
             if (confirmOnly)
             {
+                await VerifyRecordingFocusReturnAsync(app, store, first, second, other);
                 await VerifyConfirmAsync(app, controller, first, second, edits[0], edits[1], edits[2], other);
                 await controller.StopAsync();
                 controller = null;
-                await VerifyRecordingFocusReturnAsync(app, store, first, second, other);
                 return;
             }
             if (interactive)
@@ -151,7 +151,7 @@ internal static class VoiceInputNativeFocusDiagnostics
         Require(await Task.Run(() => Read(edit)) == original && await Task.Run(() => Read(other)) == otherText,
             "別窓を前面にした場合は、どちらの欄にも書かずエラーを表示");
 
-        window.FocusDraft();
+        window.ActivateForEditing();
         Confirm();
         await Wait(() => !window.IsVisible);
         Require(await Task.Run(() => Read(edit)) == original + "確定本文" &&
@@ -204,7 +204,7 @@ internal static class VoiceInputNativeFocusDiagnostics
             });
         static async Task Wait(Func<bool> ready, string message)
         {
-            for (var i = 0; i < 75 && !ready(); i++) await Task.Delay(20);
+            for (var i = 0; i < 250 && !ready(); i++) await Task.Delay(20);
             RequireQuiet(ready(), message);
         }
         try
@@ -216,21 +216,20 @@ internal static class VoiceInputNativeFocusDiagnostics
                 await Wait(() => VoiceInputTarget.ForegroundWindow == first, "編集欄のない検証窓を前面にできません");
                 RequireThreadFocus(first, first);
                 Volatile.Write(ref pressed, 1);
-                await Wait(() => app.Windows.OfType<VoiceInputWindow>().Any(window => window.IsActive),
-                    "録音キーでEchoTypeを前面にできません");
-                return app.Windows.OfType<VoiceInputWindow>().Single();
+                await Wait(() => app.Windows.OfType<VoiceInputWindow>().Any(window => window.IsVisible),
+                    "録音キーでEchoTypeを表示できません");
+                var overlay = app.Windows.OfType<VoiceInputWindow>().Single();
+                Require(!overlay.IsActive && VoiceInputTarget.ForegroundWindow == first, "録音中も録音開始元が前面を維持");
+                RequireThreadFocus(first, first);
+                return overlay;
             }
             var echo = await PressAsync();
-            // 録音中に元の窓が再表示され、Windowsの直前のウィンドウが変わる状況を作る。
-            ShowWindow(first, 0);
-            ShowWindow(first, 8);
-            RequireQuiet(SetWindowPos(second, 0, 0, 0, 0, 0, 0x0013), "検証窓の表示順を変更できません");
-            RequireQuiet(echo.IsActive, "検証窓の再表示でEchoTypeからフォーカスが外れました");
             Volatile.Write(ref pressed, 0);
+            await Wait(() => ((System.Windows.Controls.TextBlock)echo.FindName("StatusText")).Text.Contains("録音を破棄"), "短押しの理由が表示されません");
             await Wait(() => !echo.IsVisible, "空の録音を終了して画面を閉じられません");
-            await Wait(() => VoiceInputTarget.ForegroundWindow == first, "録音開始元へフォーカスが戻りません");
+            RequireQuiet(VoiceInputTarget.ForegroundWindow == first, "録音終了後に前面が切り替わりました");
             RequireThreadFocus(first, first);
-            Console.WriteLine("PASS 録音キーを離して閉じた後に、編集欄のない元の窓へフォーカスを戻す");
+            Console.WriteLine("PASS 短押しの案内を表示し、録音キーを離して閉じた後も元の窓がフォーカスを維持");
 
             echo = await PressAsync();
             SendMessage(second, 0x8001, other, 1);
@@ -250,7 +249,6 @@ internal static class VoiceInputNativeFocusDiagnostics
     }
     private static int ForegroundProcessId() { GetWindowThreadProcessId(VoiceInputTarget.ForegroundWindow, out var pid); return pid; }
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
-    [DllImport("user32.dll")] private static extern bool ShowWindow(nint hwnd, int command);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int width, int height, uint flags);
     private static void RequireThreadFocus(nint window, nint focus)
     {

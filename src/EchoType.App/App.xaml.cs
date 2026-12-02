@@ -112,15 +112,17 @@ public partial class App : Application
         menu.Items.Add("音声入力", null, (_, _) => _voice!.Open());
         menu.Items.Add("設定", null, (_, _) => _voice!.OpenSettings());
         var pause = new Forms.ToolStripMenuItem("一時停止");
+        string TrayText() => _voice!.IsPaused ? "EchoType（一時停止中）" : _voice.Settings.Enabled ? "EchoType" : "EchoType（録音キー無効）";
         pause.Click += (_, _) =>
         {
             _voice!.SetPaused(!_voice.IsPaused);
             pause.Text = _voice.IsPaused ? "再開" : "一時停止";
-            _tray!.Text = _voice.IsPaused ? "EchoType（一時停止中）" : "EchoType";
+            _tray!.Text = TrayText();
         };
         menu.Items.Add(pause);
         menu.Items.Add("終了", null, async (_, _) => await ExitAsync());
-        _tray = new Forms.NotifyIcon { Icon = _icon, Text = "EchoType", ContextMenuStrip = menu, Visible = true };
+        _tray = new Forms.NotifyIcon { Icon = _icon, Text = TrayText(), ContextMenuStrip = menu, Visible = true };
+        _voice!.Status += _ => { if (_tray is { } tray && tray.Text != TrayText()) tray.Text = TrayText(); };
         _tray.DoubleClick += (_, _) => _voice!.Open();
     }
 

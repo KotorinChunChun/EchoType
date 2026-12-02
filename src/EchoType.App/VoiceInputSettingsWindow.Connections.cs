@@ -7,7 +7,7 @@ namespace EchoType.App;
 
 public sealed partial class VoiceInputSettingsWindow
 {
-    private Func<VoiceInputSettings, VoiceInputSettings> AddSpeechSettings(Panel column, VoiceInputSettings settings)
+    private Func<VoiceInputSettings, VoiceInputSettings> AddSpeechSettings(Panel column, VoiceInputSettings settings, VoiceInputController controller)
     {
         var connections = settings.SpeechConnections.ToList();
         var models = settings.SpeechModels.ToList();
@@ -56,7 +56,11 @@ public sealed partial class VoiceInputSettingsWindow
         var manage = SettingsButton("接続・モデル管理");
         var checkFinal = SettingsButton("確定をテスト");
         var checkPreview = SettingsButton("即時表示をテスト");
-        foreach (var button in new[] { manage, checkFinal, checkPreview }) actions.Children.Add(button);
+        checkFinal.ToolTip = checkPreview.ToolTip = "無音データで接続を確認します。文字起こしを確認するには［文字起こしを試す］を使います。";
+        var checkMic = SettingsButton("マイクをテスト");
+        checkMic.ToolTip = "3秒間の入力レベルを、このPC内で確認します。";
+        var transcribe = SettingsButton("文字起こしを試す");
+        foreach (var button in new[] { manage, checkFinal, checkPreview, checkMic, transcribe }) actions.Children.Add(button);
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         column.Children.Add(status);
         CancellationTokenSource? pending = null;
@@ -65,6 +69,11 @@ public sealed partial class VoiceInputSettingsWindow
         {
             checkFinal.IsEnabled = pending is null && final is not null;
             checkPreview.IsEnabled = pending is null && preview is not null;
+            checkMic.IsEnabled = manage.IsEnabled = pending is null;
+            transcribe.IsEnabled = pending is null && final is not null;
+            transcribe.ToolTip = final is null ? "確定モデルを選択してください。" :
+                $"3秒間の試験音声を確定認識先へ送ります。{DescribeDestination(Speech(final))}";
+            rows.IsEnabled = pending is null;
         }
         void AddRow(string label, string connection, SpeechSelection? selection)
         {
@@ -99,22 +108,27 @@ public sealed partial class VoiceInputSettingsWindow
             AddRow("未選択", "", null);
             UpdateTests();
         }
-        async Task CheckAsync(SpeechSelection? selection)
+        ExternalSpeechSettings Speech(SpeechSelection selection) => selection.ConnectionId == SpeechConnection.WindowsDebug.Id
+            ? SpeechConnection.WindowsDebug.Settings
+            : connections.Single(item => item.Id == selection.ConnectionId).Settings with { Model = selection.Model };
+
+        static string DescribeDestination(ExternalSpeechSettings speech) => speech.Mode == ExternalSpeechMode.WindowsDebug
+            ? "Windows標準（このPC内）" : Uri.TryCreate(speech.Endpoint, UriKind.Absolute, out var address)
+                ? $"{address.Authority} / {speech.Model}" : speech.Model;
+
+        async Task RunTestAsync(string initialStatus, Func<CancellationToken, Task<string>> test)
         {
-            if (selection is null || pending is not null) return;
-            using var request = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            if (pending is not null) return;
+            using var request = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             pending = request;
             UpdateTests();
-            status.Text = "接続を確認中…";
+            status.Text = initialStatus;
             try
             {
-                var connection = selection.ConnectionId == SpeechConnection.WindowsDebug.Id
-                    ? SpeechConnection.WindowsDebug : connections.Single(item => item.Id == selection.ConnectionId);
-                var model = connection.Id == SpeechConnection.WindowsDebug.Id ? connection.Settings : connection.Settings with { Model = selection.Model };
-                var result = await ExternalSpeechRecognizer.CheckAsync(model, request.Token);
+                var result = await test(request.Token);
                 if (pending == request) status.Text = result;
             }
-            catch (OperationCanceledException) { if (pending == request) status.Text = "接続確認がタイムアウトしました。"; }
+            catch (OperationCanceledException) { if (pending == request) status.Text = "試験がタイムアウトしました。"; }
             catch (Exception ex) { if (pending == request) status.Text = ex.Message; }
             finally
             {
@@ -131,8 +145,46 @@ public sealed partial class VoiceInputSettingsWindow
             status.Text = "";
             Refresh();
         };
-        checkFinal.Click += async (_, _) => await CheckAsync(final);
-        checkPreview.Click += async (_, _) => await CheckAsync(preview);
+        async Task CheckConnectionAsync(SpeechSelection? selection)
+        {
+            if (selection is null) return;
+            await RunTestAsync("APIの応答を確認中…", async token =>
+            {
+                var speech = Speech(selection);
+                var result = await ExternalSpeechRecognizer.CheckAsync(speech, token);
+                return speech.Mode == ExternalSpeechMode.WindowsDebug ? result : result + "（接続確認）";
+            });
+        }
+        checkFinal.Click += async (_, _) => await CheckConnectionAsync(final);
+        checkPreview.Click += async (_, _) => await CheckConnectionAsync(preview);
+        checkMic.Click += async (_, _) => await RunTestAsync("マイク確認中…", async token =>
+        {
+            var (device, peak, _) = await controller.CaptureSpeechTestAsync(false,
+                level => { if (!token.IsCancellationRequested) status.Text = $"マイク確認中… 入力 {level:P1}"; }, token);
+            return peak > .003 ? $"マイク入力あり（{device.Name}、ピーク {peak:P1}）" : $"マイク入力が弱いか無音です（{device.Name}）。";
+        });
+        transcribe.Click += async (_, _) =>
+        {
+            if (final is null) return;
+            var speech = Speech(final);
+            var destination = DescribeDestination(speech);
+            await RunTestAsync($"3秒間話してください。送信先 {destination}", async token =>
+            {
+                speech.ValidateForRecognition();
+                var (_, peak, sample) = await controller.CaptureSpeechTestAsync(true, _ => { }, token);
+                try
+                {
+                    if (sample is null || peak <= .003) return "マイク入力を確認できません。マイクをテストしてください。";
+                    status.Text = $"文字起こしを確認中… {destination}";
+                    var result = await ExternalSpeechRecognizer.RecognizeAsync(sample.Wave, speech, token);
+                    if (!result.Succeeded) return $"文字起こし失敗（{destination}）\n{result.Error}";
+                    var text = result.Text.Trim();
+                    if (text.Length == 0) return $"APIは応答しましたが、文字は返りませんでした（{destination}）。";
+                    return $"文字起こし成功（{destination}）\n{text[..Math.Min(text.Length, 100)]}";
+                }
+                finally { if (sample is not null) Array.Clear(sample.Wave); }
+            });
+        };
         Closed += (_, _) => { pending?.Cancel(); pending = null; };
         Refresh();
         return source =>

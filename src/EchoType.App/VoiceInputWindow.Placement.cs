@@ -26,6 +26,34 @@ public partial class VoiceInputWindow
     private int _observedGap = -1, _placementVersion;
     private readonly SemaphoreSlim _placementGate = new(1, 1);
     private double _preferredWidth, _preferredHeight;
+    private bool _compactDisplay;
+    internal bool IsCompactDisplay => _compactDisplay;
+    private const double CompactWidth = 440, CompactHeight = 300;
+
+    private void SetCompactDisplay(bool compact)
+    {
+        if (_compactDisplay == compact) return;
+        _compactDisplay = compact;
+        var visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var element in new FrameworkElement[] { TargetGroup, CapturePanel, QueueGroup, AutomaticInputToggle,
+            ReadCurrentText, UnsentDrafts, EditingActions, ProcessingDetailsButton, FormattingOptions, FormattingActions, AutomaticConfirmToggle })
+            element.Visibility = visibility;
+        OverlayDetailsButton.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        MainLayout.MinWidth = compact ? 350 : 750;
+        UpdateComparisonDisplay();
+        UpdateDraftLayout();
+        var wasPlacing = _autoPlacing;
+        _autoPlacing = true;
+        try { Width = compact ? CompactWidth : _preferredWidth; Height = compact ? CompactHeight : _preferredHeight; }
+        finally { _autoPlacing = wasPlacing; }
+        UpdateLiveVisibility(_controller.Settings);
+    }
+
+    private async void OverlayDetails_Click(object sender, RoutedEventArgs e)
+    {
+        SetCompactDisplay(false);
+        await PlaceNearTargetAsync(_highlightTarget);
+    }
     private readonly DispatcherTimer _sizeSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private void InitializePlacement(VoiceInputSettings settings)
     {
@@ -40,7 +68,7 @@ public partial class VoiceInputWindow
         _outline.BoundsUpdated += FollowTarget;
         SizeChanged += (_, _) =>
         {
-            if (_autoPlacing || !IsLoaded || WindowState != WindowState.Normal) return;
+            if (_autoPlacing || _compactDisplay || !IsLoaded || WindowState != WindowState.Normal) return;
             _preferredWidth = Width; _preferredHeight = Height; _sizeSaveTimer.Stop(); _sizeSaveTimer.Start();
         };
         _sizeSaveTimer.Tick += (_, _) => SavePreferredSize();
@@ -90,11 +118,13 @@ public partial class VoiceInputWindow
         if (areas.Count == 0) return;
         var dpi = VisualTreeHelper.GetDpi(this);
         var obstacle = bounds.IsEmpty ? new VoiceWindowArea(Left * dpi.DpiScaleX, Top * dpi.DpiScaleY, 0, 0) : new VoiceWindowArea(bounds.X, bounds.Y, bounds.Width, bounds.Height);
-        var placement = VoiceWindowLayout.Find(areas, obstacle, _preferredWidth * dpi.DpiScaleX, _preferredHeight * dpi.DpiScaleY, _controller.Settings.TargetGap * dpi.DpiScaleX);
+        var width = (_compactDisplay ? CompactWidth : _preferredWidth) * dpi.DpiScaleX;
+        var height = (_compactDisplay ? CompactHeight : _preferredHeight) * dpi.DpiScaleY;
+        var placement = VoiceWindowLayout.Find(areas, obstacle, width, height, _controller.Settings.TargetGap * dpi.DpiScaleX);
         if (placement is null)
         {
             var work = areas.OrderBy(a => Math.Abs(a.X - obstacle.X) + Math.Abs(a.Y - obstacle.Y)).First();
-            placement = new(work.X, work.Y, Math.Min(work.Width, _preferredWidth * dpi.DpiScaleX), Math.Min(work.Height, _preferredHeight * dpi.DpiScaleY));
+            placement = new(work.X, work.Y, Math.Min(work.Width, width), Math.Min(work.Height, height));
             SetStatus("対象と重ならない空き領域がないため、画面内に配置しました。");
         }
         var p = placement.Value;

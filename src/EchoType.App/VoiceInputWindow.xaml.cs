@@ -19,13 +19,18 @@ public partial class VoiceInputWindow : Window
     private VoiceInputTarget? _highlightTarget;
     private AudioMeter _displayMeter = new(0, 0, []);
     private readonly DispatcherTimer _liveTextTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly DispatcherTimer _feedbackTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private Action? _feedbackExpired;
+    internal bool IsFeedbackVisible => _feedbackTimer.IsEnabled;
     private string _lastLiveText = "";
     public VoiceInputWindow(VoiceInputController controller, VoiceInputSettings settings)
     {
         InitializeComponent(); _controller = controller;
         Title = WindowTitle.Create();
+        InitializeOverlayActivation();
         UnsentDrafts.ItemsSource = controller.UnsentDraftHistory;
         InitializePlacement(settings);
+        SetCompactDisplay(settings.CompactOverlay);
         StatusText.Text = settings.GetRecordingShortcut().Label() + "を1秒以上押したまま話し、離すと文字起こしします。";
         CapturePanel.IsExpanded = settings.CapturePanelExpanded;
         ShowAutomaticSettings(settings);
@@ -64,8 +69,13 @@ public partial class VoiceInputWindow : Window
             _liveTextTimer.Stop();
             LiveText.Clear();
         };
-        Closed += (_, _) => { _liveTextTimer.Stop(); _outline.Dispose(); };
-        foreach (var group in new FrameworkElement[] { TargetGroup, CapturePanel, ComparisonViewport, DraftGroup, DraftActions, StatusText })
+        _feedbackTimer.Tick += (_, _) =>
+        {
+            _feedbackTimer.Stop();
+            var expired = _feedbackExpired; _feedbackExpired = null; expired?.Invoke();
+        };
+        Closed += (_, _) => { _liveTextTimer.Stop(); _feedbackTimer.Stop(); _outline.Dispose(); };
+        foreach (var group in new FrameworkElement[] { TargetGroup, CapturePanel, LiveGroup, ComparisonViewport, DraftGroup, DraftActions, StatusText })
             group.SizeChanged += (_, _) => UpdateMinimumLayoutHeight();
     }
     private void RefreshDevices(AppSettings settings)
@@ -117,6 +127,11 @@ public partial class VoiceInputWindow : Window
         TargetPath.Text = target is null ? "" : target.ApplicationName + " | " + target.UiaPath; TargetPath.ToolTip = target is null ? error : TargetPath.Text;
     }
     public void SetStatus(string message) => StatusText.Text = message;
+    internal void KeepFeedbackVisible(Action expired)
+    {
+        _feedbackExpired = expired;
+        _feedbackTimer.Stop(); _feedbackTimer.Start();
+    }
     private int _simpleFormatting, _promptFormatting;
     internal void ShowFormattingProgress(bool simple, bool running)
     {
@@ -137,7 +152,8 @@ public partial class VoiceInputWindow : Window
         ReadCurrentText.IsEnabled = !exclusive && !recording;
         UnsentDrafts.IsEnabled = !exclusive && !recording;
         SettingsButton.IsEnabled = !exclusive && !recording && pending == 0;
-        Editor.IsReadOnly = exclusive; FormattingModel.IsEnabled = FormattingEffort.IsEnabled = !exclusive;
+        EditOverlayButton.IsEnabled = !exclusive && !recording;
+        Editor.IsReadOnly = exclusive || IsPassiveOverlay; FormattingModel.IsEnabled = FormattingEffort.IsEnabled = !exclusive;
         TargetButton.IsEnabled = !exclusive && !recording; DevicePanel.IsEnabled = !exclusive && !recording;
         UpdateConfirm();
     }
@@ -167,11 +183,13 @@ public partial class VoiceInputWindow : Window
     }
     private void ShowRecognitionConfiguration(VoiceInputSettings settings)
     {
-        LiveGroup.Visibility = settings.LiveDisplayEnabled ? Visibility.Visible : Visibility.Collapsed;
+        UpdateLiveVisibility(settings);
         ResetLive();
         var model = settings.FinalSpeech().Model;
         ShowRecognition(model.Length == 0 ? "設定で確定モデルを指定してください。" : $"確定モデル  {model}", model.Length == 0);
     }
+    private void UpdateLiveVisibility(VoiceInputSettings settings) =>
+        LiveGroup.Visibility = settings.LiveDisplayEnabled && (_compactDisplay || CapturePanel.IsExpanded) ? Visibility.Visible : Visibility.Collapsed;
     public void ResetSession()
     {
         ResetFormattingDiff(); DraftText = ""; ShowTarget(null);
@@ -240,6 +258,7 @@ public partial class VoiceInputWindow : Window
     {
         var initializing = _initializing; _initializing = true;
         try {
+        SetCompactDisplay(settings.CompactOverlay);
         ShowRecognitionConfiguration(settings);
         FormattingModel.SelectedItem = settings.FormattingModel; FormattingEffort.SelectedItem = settings.FormattingEffort;
         ShowAutomaticSettings(settings);
@@ -262,6 +281,7 @@ public partial class VoiceInputWindow : Window
     private void CapturePanel_Changed(object sender, RoutedEventArgs e)
     {
         if (_initializing || !ReferenceEquals(sender, e.Source)) return;
+        UpdateLiveVisibility(_controller.Settings);
         try { _controller.SetCapturePanelExpanded(CapturePanel.IsExpanded); }
         catch (Exception ex) { SetStatus(ex.Message); }
     }
@@ -269,18 +289,26 @@ public partial class VoiceInputWindow : Window
     {
         var caret = Editor.CaretIndex;
         var suffix = Editor.Text.AsSpan(caret);
-        BeforeText.Text = before; BeforePane.Visibility = Visibility.Visible;
-        BeforeColumn.Width = new GridLength(1, GridUnitType.Star); UpdateDraftLayout();
+        BeforeText.Text = before; HasFormattingDiff = true;
+        UpdateComparisonDisplay(); UpdateDraftLayout();
         Editor.Text = after;
         Editor.Select(Editor.Text.AsSpan().EndsWith(suffix, StringComparison.Ordinal)
             ? Editor.Text.Length - suffix.Length : Math.Min(caret, Editor.Text.Length), 0);
         QueueDiff();
     }
-    public bool HasFormattingDiff => BeforePane.Visibility == Visibility.Visible;
+    public bool HasFormattingDiff { get; private set; }
     public void ResetFormattingDiff()
     {
-        BeforePane.Visibility = Visibility.Collapsed; BeforeColumn.Width = new GridLength(0); UpdateDraftLayout();
+        HasFormattingDiff = false; UpdateComparisonDisplay(); UpdateDraftLayout();
         BeforeText.Clear(); BeforeHighlights.Children.Clear(); AfterHighlights.Children.Clear();
+    }
+    private void UpdateComparisonDisplay()
+    {
+        var showComparison = HasFormattingDiff && !_compactDisplay;
+        BeforePane.Visibility = showComparison ? Visibility.Visible : Visibility.Collapsed;
+        BeforeColumn.Width = showComparison ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        AfterHighlights.Visibility = showComparison ? Visibility.Visible : Visibility.Collapsed;
+        QueueDiff();
     }
     private bool _diffQueued;
     private void Diff_Scrolled(object sender, ScrollChangedEventArgs e) => QueueDiff();
@@ -291,7 +319,7 @@ public partial class VoiceInputWindow : Window
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, new Action(() =>
         {
             _diffQueued = false;
-            if (!HasFormattingDiff) return;
+            if (BeforePane.Visibility != Visibility.Visible) return;
             var diff = VoiceTextDiff.Compare(BeforeText.Text, Editor.Text);
             PaintDiff(BeforeText, BeforeHighlights, diff.Before, "#FFEBE9");
             PaintDiff(Editor, AfterHighlights, diff.After, "#DAFBE1");
@@ -341,16 +369,17 @@ public partial class VoiceInputWindow : Window
     }
     private void UpdateDraftLayout()
     {
-        var minimum = HasFormattingDiff ? 185 : 145;
+        var minimum = _compactDisplay ? 84 : HasFormattingDiff ? 185 : 145;
         DraftGrid.MinHeight = minimum;
         DraftGrid.Height = double.NaN;
         UpdateMinimumLayoutHeight();
     }
     private void UpdateMinimumLayoutHeight()
     {
+        if (_compactDisplay) { MainLayout.MinHeight = 0; return; }
         // Starで広がった編集欄の実高さを加算すると、最小高さが連続して増えるため必要寸法だけを使う。
         static double OuterHeight(FrameworkElement element) => element.ActualHeight + element.Margin.Top + element.Margin.Bottom;
-        var minimum = OuterHeight(TargetGroup) + OuterHeight(CapturePanel) + OuterHeight(ComparisonViewport) +
+        var minimum = OuterHeight(TargetGroup) + OuterHeight(CapturePanel) + OuterHeight(LiveGroup) + OuterHeight(ComparisonViewport) +
             DraftGrid.MinHeight + OuterHeight(DraftActions) + OuterHeight(StatusText) +
             DraftGroup.Margin.Top + DraftGroup.Margin.Bottom + DraftGroup.Padding.Top + DraftGroup.Padding.Bottom;
         MainLayout.MinHeight = Math.Max(550, minimum);

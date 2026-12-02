@@ -9,6 +9,8 @@ public sealed partial record VoiceInputSettings
     public bool AutomaticConfirm { get; init; } = true;
     public bool ReplaceTargetText { get; init; }
     public bool CapturePanelExpanded { get; init; } = true;
+    public bool CompactOverlay { get; init; }
+    public bool RecordingFeedbackSound { get; init; }
     public double WindowWidth { get; init; } = 1080;
     public double WindowHeight { get; init; } = 850;
     public int TargetGap { get; init; } = 32;

@@ -30,6 +30,7 @@ tests.Add(("GeminiとOpenAIの文字起こし、認証、送信先及び設定�
 tests.Add(("外部認識のJSON不正・本文欠落・利用者の中止を区別する", ExternalSpeechTests.ResponseFailuresAsync));
 tests.Add(("接続編集中は元の設定を保ち、削除したモデルだけ選択を解除する", ExternalSpeechTests.EditSelectionsAsync));
 tests.Add(("自動入力は未完了・失敗を追い越さず、再試行の順番と未採用の本文を保つ", AutomaticDraftQueueTests.Run));
+tests.Add(("起動引数の既定値、管理起動、隔離、移行の制約を確認する", StartupOptionsTests.Run));
 MigrationTests.Add(tests, root);
 var failures = 0;
 foreach (var (name, test) in tests)

@@ -218,6 +218,13 @@ public sealed partial class VoiceInputTarget
         static bool Down(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
         return InputGuardKeys.Any(Down) || (mainKey != 0 && Down(mainKey));
     }
+    // 各書き込み方式で、入力先の検証後、最初の変更を試みる直前に一度だけ呼ぶ。
+    private void ConsumeForWrite()
+    {
+        if (Interlocked.Exchange(ref _consumed, 1) != 0)
+            throw new InvalidOperationException("二重送信を停止しました。");
+    }
+
     public async Task<string> InsertAsync(string text, CancellationToken ct = default, bool replace = false, int mainKey = 0, int? replacementCaret = null)
     {
         if ((!replace && string.IsNullOrWhiteSpace(text)) || text.Length > 16000 || text.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
@@ -255,7 +262,7 @@ public sealed partial class VoiceInputTarget
             if (_emEditor.ReadSelection(_original.Length) != (start, end))
                 throw new InvalidOperationException("EmEditorの文字位置を復元できなかったため入力しませんでした。");
             RequireInputKeysReleased();
-            if (Interlocked.Exchange(ref _consumed, 1) != 0) throw new InvalidOperationException("二重送信を停止しました。");
+            ConsumeForWrite();
             RequireInputForeground(); _emEditor.ReplaceSelection(text);
             return await VerifyAsync(expected, caretPrefix, mainKey);
         }
@@ -275,7 +282,7 @@ public sealed partial class VoiceInputTarget
                 throw new InvalidOperationException("入力先の変更範囲を選択できませんでした。");
             RequireInputForeground();
             if (!HasNativeEditFocus()) throw new InvalidOperationException("入力先のフォーカスが変わったため停止しました。");
-            if (Interlocked.Exchange(ref _consumed, 1) != 0) throw new InvalidOperationException("二重送信を停止しました。");
+            ConsumeForWrite();
             if (SendNativeText(_nativeWindow, replaceSelection, 1, replacement, abortIfHung, 250, out _) == 0)
                 return "入力結果を確認できません。自動再送はしません。対象の本文を確認してください。";
             return await VerifyAsync(expected, caretPrefix, mainKey);
@@ -286,7 +293,7 @@ public sealed partial class VoiceInputTarget
             FocusForInput();
             Validate(); ct.ThrowIfCancellationRequested();
             RequireInputKeysReleased();
-            if (Interlocked.Exchange(ref _consumed, 1) != 0) throw new InvalidOperationException("二重送信を停止しました。");
+            ConsumeForWrite();
             RequireInputForeground(); _value.SetValue(replace ? text : _original + text);
             return await VerifyAsync(expected, caretPrefix, mainKey);
         }
@@ -301,7 +308,7 @@ public sealed partial class VoiceInputTarget
             selected.Length != 1 || !selected[0].Compare(insertion))
             throw new InvalidOperationException("入力先のフォーカス・文字位置を復元できなかったため入力しませんでした。");
         RequireInputKeysReleased();
-        if (Interlocked.Exchange(ref _consumed, 1) != 0) throw new InvalidOperationException("二重送信を停止しました。");
+        ConsumeForWrite();
         // Unicode文字として一括送信する。Enterキーやアプリの送信操作は実行しない。
         var inputs = text.Length == 0 && replace ? new[] { Input.KeyPress(0x08, false), Input.KeyPress(0x08, true) }
             : text.SelectMany(c => new[] { Input.Unicode(c, false), Input.Unicode(c, true) }).ToArray();

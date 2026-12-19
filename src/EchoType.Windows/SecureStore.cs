@@ -25,10 +25,10 @@ public sealed partial class SecureStore : IDisposable
     }
     public static byte[] Protect(byte[] data) => ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser);
     public static byte[] Unprotect(byte[] data) => ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser);
-    private bool Put<T>(string kind, string id, T value, DateTimeOffset created, DateTimeOffset? expires = null, bool insertOnly = false) =>
-        PutEntry(kind, id, value, created, expires, insertOnly);
+    private void Put<T>(string kind, string id, T value, DateTimeOffset created) =>
+        PutEntry(kind, id, value, created);
 
-    private bool PutEntry<T>(string kind, string id, T value, DateTimeOffset created, DateTimeOffset? expires = null, bool insertOnly = false, SqliteTransaction? transaction = null)
+    private bool PutEntry<T>(string kind, string id, T value, DateTimeOffset created, bool insertOnly = false, SqliteTransaction? transaction = null)
     {
         var plain = JsonSerializer.SerializeToUtf8Bytes(value, JsonFormat.Options);
         byte[] payload;
@@ -37,55 +37,54 @@ public sealed partial class SecureStore : IDisposable
         {
             using var cmd = _db.CreateCommand();
             cmd.Transaction = transaction;
-            cmd.CommandText = "INSERT INTO entries(kind,id,created,expires,payload) VALUES($k,$i,$c,$e,$p) " +
-                (insertOnly ? "ON CONFLICT(kind,id) DO NOTHING" : "ON CONFLICT(kind,id) DO UPDATE SET created=$c,expires=$e,payload=$p");
+            cmd.CommandText = "INSERT INTO entries(kind,id,created,expires,payload) VALUES($k,$i,$c,NULL,$p) " +
+                (insertOnly ? "ON CONFLICT(kind,id) DO NOTHING" : "ON CONFLICT(kind,id) DO UPDATE SET created=$c,expires=NULL,payload=$p");
             cmd.Parameters.AddWithValue("$k", kind); cmd.Parameters.AddWithValue("$i", id);
             cmd.Parameters.AddWithValue("$c", created.ToUnixTimeMilliseconds());
-            cmd.Parameters.AddWithValue("$e", (object?)expires?.ToUnixTimeMilliseconds() ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$p", payload);
             return cmd.ExecuteNonQuery() == 1;
         }
     }
-    private IReadOnlyList<T> Read<T>(string kind, int limit = 100, Func<T, bool>? predicate = null, DateTime? day = null, DateTimeOffset? from = null, DateTimeOffset? until = null)
+    private IReadOnlyList<T> Read<T>(string kind, int limit)
     {
-        var payloads = new List<byte[]>();
+        var payloads = ReadPayloads(kind, limit);
+        // DBのロックを解放してから復号する。例外時も平文を残さない。
+        var values = new List<T>(payloads.Count);
+        foreach (var payload in payloads)
+        {
+            var plain = Unprotect(payload);
+            try { values.Add(JsonSerializer.Deserialize<T>(plain, JsonFormat.Options)!); }
+            finally { Array.Clear(plain); }
+        }
+        return values;
+    }
+
+    private List<byte[]> ReadPayloads(string kind, int limit)
+    {
         lock (_sync)
         {
             using var cmd = _db.CreateCommand();
-            cmd.CommandText = "SELECT payload FROM entries WHERE kind=$k AND (expires IS NULL OR expires>$now)" +
-                (day is null ? "" : " AND created >= $from AND created < $until") +
-                (from is null ? "" : " AND created >= $rangeFrom") + (until is null ? "" : " AND created < $rangeUntil") + " ORDER BY created DESC";
-            cmd.Parameters.AddWithValue("$k", kind); cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-            if (from is { } lower) cmd.Parameters.AddWithValue("$rangeFrom", lower.ToUnixTimeMilliseconds());
-            if (until is { } upper) cmd.Parameters.AddWithValue("$rangeUntil", upper.ToUnixTimeMilliseconds());
-            if (day is { } date)
-            {
-                cmd.Parameters.AddWithValue("$from", new DateTimeOffset(DateTime.SpecifyKind(date.Date, DateTimeKind.Local)).ToUnixTimeMilliseconds());
-                cmd.Parameters.AddWithValue("$until", new DateTimeOffset(DateTime.SpecifyKind(date.Date.AddDays(1), DateTimeKind.Local)).ToUnixTimeMilliseconds());
-            }
+            cmd.CommandText = """
+                SELECT payload FROM entries
+                WHERE kind=$k AND (expires IS NULL OR expires>$now)
+                ORDER BY created DESC LIMIT $limit
+                """;
+            cmd.Parameters.AddWithValue("$k", kind);
+            cmd.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            cmd.Parameters.AddWithValue("$limit", limit);
             using var reader = cmd.ExecuteReader();
-            while (reader.Read() && (predicate is not null || payloads.Count < limit)) payloads.Add((byte[])reader[0]);
+            var payloads = new List<byte[]>();
+            while (reader.Read()) payloads.Add((byte[])reader[0]);
+            return payloads;
         }
-        // 一覧の復号・JSON処理中は、録音保存や他画面のDBアクセスを待たせない。
-        var list = new List<T>();
-        foreach (var payload in payloads)
-        {
-            if (list.Count >= limit) break;
-            var plain = Unprotect(payload);
-            try
-            {
-                var value = JsonSerializer.Deserialize<T>(plain, JsonFormat.Options)!;
-                if (predicate is null || predicate(value)) list.Add(value);
-            }
-            finally { Array.Clear(plain); }
-        }
-        return list;
     }
-    private void Delete(string kind, string id, SqliteTransaction? transaction = null)
+
+    private void Delete(string kind, string id)
     {
         lock (_sync)
         {
-            using var cmd = _db.CreateCommand(); cmd.Transaction = transaction; cmd.CommandText = "DELETE FROM entries WHERE kind=$k AND id=$i";
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "DELETE FROM entries WHERE kind=$k AND id=$i";
             cmd.Parameters.AddWithValue("$k", kind); cmd.Parameters.AddWithValue("$i", id); cmd.ExecuteNonQuery();
         }
     }

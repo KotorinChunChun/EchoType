@@ -8,6 +8,26 @@ internal static class MigrationTests
 {
     public static void Add(List<(string Name, Func<Task> Test)> tests, string root)
     {
+        tests.Add(("期限切れ設定を除外し、有効な最新の設定だけを復元する", () =>
+        {
+            var paths = new AgentPaths(Path.Combine(root, "settings-limit"));
+            using var store = new SecureStore(paths);
+            store.SaveVoiceInputSettings(new() { MaximumSeconds = 42 });
+            using var db = new SqliteConnection($"Data Source={Path.Combine(paths.Root, "data", "echo.sqlite")};Pooling=False");
+            db.Open();
+            using var seed = db.CreateCommand();
+            // 範囲外の行を復号しようとすると失敗する。
+            seed.CommandText = """
+                INSERT INTO entries(kind,id,created,expires,payload)
+                SELECT kind,'expired',created+1,1,X'00' FROM entries WHERE id='current';
+                INSERT INTO entries(kind,id,created,expires,payload)
+                SELECT kind,'older',created-1,NULL,X'00' FROM entries WHERE id='current';
+                """;
+            Require(seed.ExecuteNonQuery() == 2, "対象外の行を作成");
+            Require(store.LoadVoiceInputSettings().MaximumSeconds == 42, "有効な最新設定を復元");
+            return Task.CompletedTask;
+        }));
+
         tests.Add(("読み取り専用移行で設定・辞書を保持し、旧DBと移行済みDBを再変更しない", () =>
         {
             var source = Path.Combine(root, "old");

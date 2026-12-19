@@ -78,20 +78,41 @@ public sealed partial record VoiceInputSettings
     };
     public void Validate()
     {
+        ValidateShortcut();
+        ValidateInputOptions();
+        ValidateSpeechConnections();
+        ValidateRecognition();
+        ValidateFormatting();
+    }
+
+    private void ValidateShortcut()
+    {
         if (RecordingShortcut is null && (TriggerKeys is null || TriggerKeys.Length == 0 || TriggerKeys.Distinct().Count() != TriggerKeys.Length || TriggerKeys.Any(k => !ModifierKeys.Any(m => m.Key == k))))
             throw new InvalidOperationException("録音に使う修飾キーを1個以上選択してください。");
         GetRecordingShortcut().Validate();
+    }
+
+    private void ValidateInputOptions()
+    {
         if (SentenceEndings is null || SentenceEndings.Length > 200 || SentenceEndings.Any(s => string.IsNullOrWhiteSpace(s) || s.Length > 80 || s.Any(char.IsControl))) throw new InvalidOperationException("終了文字列は200件以内、各1〜80文字で指定してください。");
         if (!double.IsFinite(WindowWidth) || !double.IsFinite(WindowHeight) || WindowWidth is < 200 or > 16000 || WindowHeight is < 150 or > 16000) throw new InvalidOperationException("保存ウィンドウサイズが不正です。");
         if (TargetGap is < 0 or > 200) throw new InvalidOperationException("入力欄との間隔は0〜200で指定してください。");
         if (MaximumSeconds is < 2 or > 300) throw new InvalidOperationException("最大録音時間は2〜300秒です。");
-        ValidateSpeechConnections();
+    }
+
+    private void ValidateRecognition()
+    {
+        var localEngines = LocalEngines;
         if (!LiveEngines.Any(e => e.Id == LiveEngine)) throw new InvalidOperationException("途中認識モデルを確認してください。");
         if (Models is null || Models.Length is < 1 or > 8 || !Models.Any(m => !string.IsNullOrEmpty(m)) ||
-            Models.Any(m => m is null || m.Length > 0 && !LocalEngines.Any(e => e.Id == m)))
+            Models.Any(m => m is null || m.Length > 0 && !localEngines.Any(e => e.Id == m)))
             throw new InvalidOperationException("1〜8枠に認識モデルを選択してください。");
         if (Recognition.CloudTranscription || Recognition.GeminiTranscription || Recognition.LocalAsrDevice is not ("cpu" or "cuda") || Recognition.AsrVocabulary.Length > 1000)
             throw new InvalidOperationException("ローカル認識デバイス・語彙ヒントの指定を確認してください。");
+    }
+
+    private void ValidateFormatting()
+    {
         if (!FormattingEfforts.Contains(FormattingEffort) || string.IsNullOrWhiteSpace(SimpleFormattingPrompt) || SimpleFormattingPrompt.Length > 8000)
             throw new InvalidOperationException("エフォートと単純整形の指示を確認してください。");
         if (!FormattingModels.Contains(FormattingModel) || string.IsNullOrWhiteSpace(FormattingPrompt) || FormattingPrompt.Length > 8000)

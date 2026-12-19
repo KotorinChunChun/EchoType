@@ -77,6 +77,9 @@
    </Expander></Border>
    <Border Background="#E6F1ED" CornerRadius="8" Padding="6"><DockPanel>
     <ToggleButton x:Name="AutomaticInputToggle" Style="{StaticResource AutomaticToggleStyle}" DockPanel.Dock="Right" Content="自動処理" Width="90" Height="28" Checked="AutomaticInput_Changed" Unchecked="AutomaticInput_Changed" ToolTip="確定した文字の整形・入力を自動で実行" AutomationProperties.AutomationId="VoiceAutomaticInput"/>
+    <Button x:Name="FailedRecordingButton" DockPanel.Dock="Left" Visibility="Collapsed" Click="FailedRecording_Click"
+            MinHeight="28" Margin="0,0,6,0" Padding="6,2" Foreground="Firebrick"
+            ToolTip="録音キューで失敗した録音を表示" AutomationProperties.AutomationId="VoiceFailedRecording"/>
     <TextBlock x:Name="RecognitionText" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.AutomationId="VoiceRecognitionStatus" AutomationProperties.LiveSetting="Polite"/>
    </DockPanel></Border>
   </StackPanel></ScrollViewer>

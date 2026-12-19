@@ -192,6 +192,8 @@ public partial class VoiceInputWindow : Window
     {
         if (_progress == progress) return;
         _progress = progress;
+        FailedRecordingButton.Visibility = progress.LatestFailure is null ? Visibility.Collapsed : Visibility.Visible;
+        FailedRecordingButton.Content = progress.LatestFailure is { } failure ? $"失敗 #{failure.Number} ›" : null;
         var partial = progress.Remaining > 0;
         ConfirmButton.Content = partial ? "表示分のみ決定" : "決定";
         ConfirmButton.ToolTip = partial
@@ -295,6 +297,22 @@ public partial class VoiceInputWindow : Window
     public void ShowReedit(string text) { ResetFormattingDiff(); DraftText = text; CaretPosition.Text = "置換予定文字列"; }
     private async void UndoInput_Click(object sender, RoutedEventArgs e) => await _controller.UndoLastInputAsync(false);
     private async void ReeditInput_Click(object sender, RoutedEventArgs e) => await _controller.UndoLastInputAsync(true);
+    private async void FailedRecording_Click(object sender, RoutedEventArgs e)
+    {
+        if (_progress.LatestFailure is not { } failure) return;
+        if (_compactDisplay)
+        {
+            SetCompactDisplay(false);
+            await PlaceNearTargetAsync(_highlightTarget);
+        }
+        if (!IsVisible || _compactDisplay || !ReferenceEquals(_progress.LatestFailure, failure) ||
+            !QueueLog.Items.Contains(failure)) return;
+        QueuePanel.IsExpanded = true;
+        QueueLog.SelectedItem = failure;
+        QueueLog.ScrollIntoView(failure);
+        QueuePanel.BringIntoView();
+    }
+
     private async void RetryRecognition_Click(object sender, RoutedEventArgs e) { if (QueueLog.SelectedItem is VoiceInputLogEntry entry) await _controller.RetryRecognitionAsync(entry); }
     private void ProcessingDetails_Click(object sender, RoutedEventArgs e) => new VoiceTimingWindow(_controller) { Owner = this }.ShowDialog();
     private async void Confirm_Click(object sender, RoutedEventArgs e) => await _controller.ConfirmAsync();

@@ -41,13 +41,15 @@ public sealed partial class VoiceInputController
         result = result with { PendingSeconds = result.PendingSeconds + waiting.Elapsed.TotalSeconds };
         if (result.Succeeded && string.IsNullOrWhiteSpace(result.Text))
             result = result with { Error = "音声から文字を認識できませんでした。" };
+        // 録音順と完了順が違っても、表示されたエラーから同じ試行へ移動できるようにする。
+        if (!result.Succeeded) entry.FailureOrder = ++session.FailureSequence;
         entry.Results = [result];
         entry.Finished = true;
         entry.Status = result.Succeeded ? "認識完了" : "認識失敗";
         entry.Changed(); RefreshState();
         RecordTiming($"録音 #{entry.Number}", speech.Model, result.PendingSeconds + result.QueueSeconds,
             result.RecognitionSeconds ?? result.ProcessingSeconds, result.Succeeded ? "完了" : result.Error);
-        _window?.ShowRecognition(result.Succeeded ? $"認識完了  {speech.Model}" : $"認識失敗  #{entry.Number}  {speech.Model}  {result.Error}", !result.Succeeded);
+        _window?.ShowRecognition(result.Succeeded ? $"認識完了  {speech.Model}" : $"認識失敗  {speech.Model}  {result.Error}", !result.Succeeded);
         if (!result.Succeeded) Say("確定認識: " + result.Error);
         ApplyFinalResults(session);
         MaybeCloseEmpty(session);

@@ -154,9 +154,28 @@ internal static class VoiceInputQueueDiagnostics
                     Require(failed.Details.Contains("検証用の認識失敗"), "認識エラーの理由を画面と録音キューに表示");
                     Require(status.Text.Contains("3件中2件反映・残り1件（失敗1件）") &&
                         Equals(confirm.Content, "表示分のみ決定") && confirm.IsEnabled, "失敗時も表示分の決定は可能");
+                    var failureLink = (Button)voiceWindow.FindName("FailedRecordingButton");
+                    var panel = (Expander)voiceWindow.FindName("QueuePanel");
+                    Require(failureLink.IsVisible && failureLink.Content.ToString()!.Contains($"#{failed.Number}"),
+                        "失敗した録音番号をリンクに表示");
+                    var draftBefore = editor.Text;
+                    grid.SelectedIndex = 0;
+                    failureLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Require(panel.IsExpanded && ReferenceEquals(grid.SelectedItem, failed) && calls[3] == 1 &&
+                        editor.Text == draftBefore, "通常表示から失敗行を展開しても音声を再送しない");
+                    panel.IsExpanded = false;
+                    grid.SelectedIndex = 0;
+                    controller.SaveSettings(controller.Settings with { CompactOverlay = true });
+                    Require(failureLink.IsVisible && voiceWindow.IsCompactDisplay, "最小表示でも未解決の録音を開ける");
+                    failureLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Until(() => panel.IsExpanded && ReferenceEquals(grid.SelectedItem, failed));
+                    Require(voiceWindow.IsPassiveOverlay && !voiceWindow.IsCompactDisplay && store.LoadVoiceInputSettings().CompactOverlay &&
+                        calls[3] == 1 && editor.Text == draftBefore, "最小表示から失敗行へ直接移動し、設定・本文と非アクティブ状態を保持");
+                    controller.SaveSettings(controller.Settings with { CompactOverlay = false });
                     editor.Text = "途中\r\n最終行";
                     editor.Select(2, 0);
                     await controller.RetryRecognitionAsync(failed);
+                    Require(!failureLink.IsVisible, "再試行成功後は失敗行のリンクを解除");
                     Require(editor.Text == "途中確定3\r\n最終行" && editor.CaretIndex == "途中確定3".Length &&
                         calls[3] == 2 && liveStarts == 1, "再試行した認識結果を途中に入れ、カーソルは挿入直後に残す");
                     var liveText = (TextBox)voiceWindow.FindName("LiveText");

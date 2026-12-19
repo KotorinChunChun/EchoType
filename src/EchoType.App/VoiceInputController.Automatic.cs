@@ -4,7 +4,7 @@ namespace EchoType.App;
 
 public sealed partial class VoiceInputController
 {
-    private readonly List<(VoiceInputLogEntry Entry, string Engine)> _automaticEntries = [];
+    private readonly AutomaticDraftQueue _automaticEntries = new();
     private VoiceInputSession? _automaticSession;
     private CancellationTokenSource? _automaticCancellation;
     private bool _automaticProcessing, _automaticSending, _automaticFaulted, _automaticTargetPending, _automaticDraftRequested;
@@ -41,7 +41,7 @@ public sealed partial class VoiceInputController
             _automaticSession = session;
             _automaticDraftRequested = !string.IsNullOrWhiteSpace(_window.DraftText);
             foreach (var entry in session.Entries.Where(entry => !entry.DraftHandled))
-                _automaticEntries.Add((entry, AsrEngines.ExternalTranscription));
+                _automaticEntries.Add(entry);
         }
         RefreshState();
         if (_session is { } current) ApplyFinalResults(current);
@@ -66,7 +66,7 @@ public sealed partial class VoiceInputController
             _automaticEntries.Clear(); _automaticSession = recording.Session;
         }
         _automaticFaulted = false;
-        _automaticEntries.Add((recording.Entry, AsrEngines.ExternalTranscription));
+        _automaticEntries.Add(recording.Entry);
     }
     private void TryAutomaticInput()
     {
@@ -75,10 +75,10 @@ public sealed partial class VoiceInputController
             _automaticSession is not { } session || !Current(session) || _automaticEntries.Count == 0 && !_automaticDraftRequested) return;
 
         // 録音順の先頭から準備できた分を先に本文へ置く。整形の完了を表示条件にしない。
-        var ready = _automaticEntries.TakeWhile(item => item.Entry.Results.Any(r => r.EngineId == item.Engine && r.Succeeded)).ToArray();
+        var ready = _automaticEntries.ReadyPrefix();
         if (ready.Length > 0 && _capture is null)
         {
-            var candidate = string.Concat(ready.Select(item => item.Entry.Results.First(r => r.EngineId == item.Engine).Text.Trim()));
+            var candidate = AutomaticDraftQueue.Candidate(ready);
             if (!string.IsNullOrWhiteSpace(candidate))
             {
                 if (!_window.InsertDraft(VoiceInputSettings.AppendSentence(candidate), focus: false)) { _automaticFaulted = true; RefreshState(); return; }
@@ -86,9 +86,9 @@ public sealed partial class VoiceInputController
                 _window.ResetFormattingDiff();
                 _automaticCancellation?.Cancel();
             }
-            foreach (var item in ready) { _automaticEntries.Remove(item); item.Entry.DraftHandled = true; }
+            _automaticEntries.MarkHandled(ready);
         }
-        if (_automaticEntries.FirstOrDefault().Entry is { } first && first.Results.Any(r => r.EngineId == _automaticEntries[0].Engine && !r.Succeeded))
+        if (_automaticEntries.FirstFailed)
         {
             _automaticFaulted = true; RefreshState(); Say("自動採用モデルの文字起こしに失敗しました。録音キューから再試行できます。"); return;
         }
@@ -122,7 +122,7 @@ public sealed partial class VoiceInputController
                 cancellation.Token.ThrowIfCancellationRequested();
                 if (!Current(session) || !Settings.AutomaticInput || _capture is not null || _automaticEntries.Count > 0 ||
                     settings.AutomaticConfirm && AutomaticConfirmEnabled && !ReferenceEquals(_target, target)) return;
-                if (string.IsNullOrWhiteSpace(formatted) || formatted.Length > 16000) throw new InvalidOperationException("整形結果が空、または16000文字を超えています。");
+                ValidateFormattedText(formatted, automatic: true);
                 if (needsFormatting) _window.ShowFormattingDiff(before, formatted);
                 else if (!alreadyFormatted) _window.ResetFormattingDiff();
                 var confirm = settings.AutomaticConfirm && AutomaticConfirmEnabled;
@@ -152,7 +152,7 @@ public sealed partial class VoiceInputController
                     if (settings.ReplaceTargetText) _window.LoadTargetText(next);
                     _window.ShowTarget(next); return;
                 }
-                _target = null; _loadedTarget = null; _window.ShowTarget(null);
+                ClearInputTarget();
                 Dismiss();
             }
             catch (OperationCanceledException) { }
@@ -161,12 +161,12 @@ public sealed partial class VoiceInputController
                 if (Current(session))
                 {
                     _automaticFaulted = true;
-                    Say(target?.Consumed == true ? "入力結果が不明です。自動再送はしません。入力先を確認してください。" : "自動入力を停止しました: " + ex.Message);
+                    Say(InputFailure(target, "自動入力を停止しました: " + ex.Message));
                 }
             }
             finally
             {
-                if (target?.Consumed == true && ReferenceEquals(_target, target)) { _target = null; _loadedTarget = null; _window.ShowTarget(null); }
+                ReleaseConsumedTarget(target);
                 cancellation.Dispose();
                 if (ReferenceEquals(_automaticCancellation, cancellation)) _automaticCancellation = null;
                 _automaticProcessing = false; _automaticSending = false; RefreshState();

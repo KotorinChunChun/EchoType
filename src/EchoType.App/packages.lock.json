@@ -63,7 +63,7 @@
       "echotype.windows": {
         "type": "Project",
         "dependencies": {
-          "EchoType.Core": "[0.1.0, )",
+          "EchoType.Core": "[0.1.1, )",
           "Microsoft.Data.Sqlite.Core": "[10.0.0, )",
           "NAudio.Wasapi": "[2.2.1, )",
           "NAudio.WinMM": "[2.2.1, )",

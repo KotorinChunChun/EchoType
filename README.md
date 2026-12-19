@@ -2,18 +2,18 @@
 
 Windows のアプリに音声で入力します。通知領域に常駐し、修飾キーの長押しで録音します。任意の即時表示と確定文字の編集、整形、入力先への追記・置換、個人辞書、アプリ別設定を備えています。
 
-DesktopAgent の専用音声入力を分離した v0.1.0 です。初期キーは左 Ctrl＋左 Shift です。保存済みのキー設定は引き続き使えます。設定で Ctrl、Shift、Alt、Windows の左右の条件と、英字または F1〜F24 の主キーを選べます。キーを1秒以上押して離すと録音を確定します。指定したキーは入力先のアプリにも届きます。
+初期キーは左 Ctrl＋左 Shift です。保存済みのキー設定は引き続き使えます。設定で Ctrl、Shift、Alt、Windows の左右の条件と、英字または F1〜F24 の主キーを選べます。キーを1秒以上押して離すと録音を確定します。指定したキーは入力先のアプリにも届きます。
 
 ## 起動
 
-DesktopAgent の専用音声入力を無効にしてから通常起動してください。開発版のビルド先は `release/v0.1.0/EchoType.exe` です。手動起動では音声入力画面を開き、`--startup` では通知領域に常駐します。画面を閉じるか最小化すると通知領域へ格納されます。通知領域から音声入力、設定、一時停止／再開、終了を選べます。一時停止すると録音と処理が中止され、未送信の下書きは実行中の履歴に残ります。
+DesktopAgent の専用音声入力を無効にしてから通常起動してください。開発版のビルド先は `release/v0.1.1/EchoType.exe` です。手動起動では音声入力画面を開き、`--startup` では通知領域に常駐します。画面を閉じるか最小化すると通知領域へ格納されます。通知領域から音声入力、設定、一時停止／再開、終了を選べます。一時停止すると録音と処理が中止され、未送信の下書きは実行中の履歴に残ります。
 
 ```powershell
 cd C:\develop\KotorinToys\tools\EchoType
-.\release\v0.1.0\EchoType.exe
+.\release\v0.1.1\EchoType.exe
 ```
 
-配布版の起動には [.NET 10 Desktop Runtime（x64）](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) が必要です。未導入の場合はセットアップで案内します。
+配布版の起動には [.NET 10 Desktop Runtime（x64）](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0) が必要です。事前にインストールしてください。
 
 ## 音声認識を設定する
 
@@ -23,13 +23,19 @@ cd C:\develop\KotorinToys\tools\EchoType
 
 「即時表示」をオンにすると、録音デバイス欄に途中の文字と即時表示モデル名が出ます。即時表示と確定には別々の接続先とモデルを設定できます。speech.cppで2つの異なる認識モデルを使う場合は、それぞれのサーバーを別ポートで起動します。
 
+## 録音結果を確認する
+
+録音中も入力先のフォーカスを保ちます。最小表示では詳細ボタンに入力先と追記・置換の区別が出ます。録音キューに未反映の録音があるときは件数を確認し、すべて入力したい場合は反映を待ってから決定してください。認識に失敗した場合は番号を押すと該当する録音を確認できます。
+
+OpenAI と Gemini の準備は[クラウド音声認識の設定](https://github.com/KotorinChunChun/EchoType/blob/main/docs/speech-api.md)を参照してください。音声は選んだ認識先に送信されます。
+
 ## 旧設定の移行
 
 EchoType の通常起動前に、旧版と同じ Windows ユーザーで一度実行します。移行するのは専用音声入力設定、アプリ別設定、個人辞書、推論設定、共通語彙、Codex CLI のパスです。移行後は元の設定と独立して保存されます。
 
 ```powershell
 cd C:\develop\KotorinToys\tools\EchoType
-& .\release\v0.1.0\EchoType.exe --migrate-desktop-agent | Out-Host
+& .\release\v0.1.1\EchoType.exe --migrate-desktop-agent | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "移行に失敗しました。終了コード $LASTEXITCODE" }
 ```
 

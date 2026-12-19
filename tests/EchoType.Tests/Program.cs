@@ -27,6 +27,7 @@ var tests = new List<(string Name, Func<Task> Test)>();
 VoiceInputTests.Add(tests, root);
 tests.Add(("外部認識の選択・保存と要求形式、APIキーと失敗メッセージを確認", () => ExternalSpeechTests.RunAsync(root)));
 tests.Add(("GeminiとOpenAIの文字起こし、認証、送信先及び設定復元を確認", () => ExternalSpeechTests.CloudProvidersAsync(root)));
+tests.Add(("外部認識のJSON不正・本文欠落・利用者の中止を区別する", ExternalSpeechTests.ResponseFailuresAsync));
 MigrationTests.Add(tests, root);
 var failures = 0;
 foreach (var (name, test) in tests)

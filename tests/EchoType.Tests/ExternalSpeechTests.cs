@@ -108,6 +108,30 @@ internal static class ExternalSpeechTests
         await TranscriptionServerAsync();
     }
 
+    public static async Task ResponseFailuresAsync()
+    {
+        var speech = ExternalSpeechSettings.SpeechCppDefault with { Model = "test" };
+        foreach (var (body, reason) in new[] { ("{", "有効なJSON"), ("{}", "応答形式") })
+        {
+            using var http = new HttpClient(new TestHandler(_ => Task.FromResult(
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) })));
+            var result = await ExternalSpeechRecognizer.RecognizeAsync(http, [1], speech, CancellationToken.None);
+            Require(!result.Succeeded && result.Error.Contains(reason, StringComparison.Ordinal), "不正な認識応答を区別");
+        }
+        using var canceled = new CancellationTokenSource();
+        using var interrupted = new HttpClient(new TestHandler(_ =>
+        {
+            canceled.Cancel();
+            return Task.FromCanceled<HttpResponseMessage>(canceled.Token);
+        }));
+        try
+        {
+            await ExternalSpeechRecognizer.RecognizeAsync(interrupted, [1], speech, canceled.Token);
+            throw new InvalidOperationException("利用者の中止が認識結果に置き換わりました。");
+        }
+        catch (OperationCanceledException) when (canceled.IsCancellationRequested) { }
+    }
+
     private static async Task TranscriptionServerAsync()
     {
         static HttpResponseMessage Json(string value) => new(HttpStatusCode.OK) { Content = new StringContent(value) };

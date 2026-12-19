@@ -125,9 +125,9 @@
      <Button x:Name="SimpleFormatButton" Content="単純整形" Click="SimpleFormat_Click" Height="32" MinHeight="32" Margin="0,0,0,4" Padding="8,3"/>
      <Button x:Name="FormatButton" Content="プロンプト用整形" Click="Format_Click" Height="32" MinHeight="32" Margin="0" Padding="8,3"/>
     </StackPanel>
-    <StackPanel Grid.Column="4" Width="100" VerticalAlignment="Top">
+    <StackPanel Grid.Column="4" MinWidth="100" VerticalAlignment="Top">
      <ToggleButton x:Name="AutomaticConfirmToggle" Content="自動決定" Style="{StaticResource AutomaticToggleStyle}" Height="32" Margin="0,0,0,4" Checked="AutomaticOptions_Changed" Unchecked="AutomaticOptions_Changed" ToolTip="採用した本文を外部入力欄へ自動で入力" AutomationProperties.AutomationId="VoiceAutomaticConfirm"/>
-     <Button x:Name="ConfirmButton" Content="決定" Background="#147D68" Style="{StaticResource ConfirmButtonStyle}" FontWeight="Bold" ToolTip="Ctrl＋Enter" Click="Confirm_Click" Height="32" MinHeight="32" Margin="0,0,0,4" Padding="14,3" AutomationProperties.AutomationId="VoiceFormatConfirm"/>
+     <Button x:Name="ConfirmButton" Content="決定" Background="#147D68" Style="{StaticResource ConfirmButtonStyle}" FontWeight="Bold" ToolTip="Ctrl＋Enter" Click="Confirm_Click" Height="32" MinHeight="32" Margin="0,0,0,4" Padding="5,3" AutomationProperties.AutomationId="VoiceFormatConfirm"/>
      <Button x:Name="CancelButton" Content="中止" Click="Cancel_Click" Height="32" MinHeight="32" Margin="0" Padding="14,3"/>
     </StackPanel>
     <Button x:Name="SettingsButton" Grid.Column="5" Content="設定" Click="Settings_Click" Width="64" Height="32" MinHeight="32" VerticalAlignment="Top" Margin="24,0,0,0" Padding="8,3"/>

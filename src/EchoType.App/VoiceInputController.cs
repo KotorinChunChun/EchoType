@@ -188,6 +188,7 @@ public sealed partial class VoiceInputController
     private void RefreshState()
     {
         var automaticPending = Settings.AutomaticInput && (_automaticEntries.Count > 0 || _automaticDraftRequested) && !_automaticFaulted;
+        _window?.ShowDraftProgress(_session is null ? default : DraftProgress.From(_session.Entries));
         _window?.SetActivity(_capture is not null, _session?.Pending ?? 0,
             _busy || _loadingTarget || _automaticProcessing || automaticPending);
     }

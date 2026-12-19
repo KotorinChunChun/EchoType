@@ -176,11 +176,30 @@ public partial class VoiceInputWindow : Window
         LiveText.Clear();
         LiveLabel.Text = "即時表示  " + _controller.Settings.PreviewSpeech().Model;
     }
+    private DraftProgress _progress;
+    private string _recognitionMessage = "";
+
     public void ShowRecognition(string message, bool error = false)
     {
-        RecognitionText.Text = message;
+        _recognitionMessage = message;
         RecognitionText.Foreground = error ? Brushes.Firebrick : Brushes.DarkSlateGray;
+        UpdateRecognitionText();
     }
+
+    internal void ShowDraftProgress(DraftProgress progress)
+    {
+        if (_progress == progress) return;
+        _progress = progress;
+        var partial = progress.Remaining > 0;
+        ConfirmButton.Content = partial ? "表示分のみ決定" : "決定";
+        ConfirmButton.ToolTip = partial
+            ? "Ctrl＋Enter　表示中の本文だけを入力します。決定後、未反映の録音は破棄されます。"
+            : "Ctrl＋Enter";
+        UpdateRecognitionText();
+    }
+
+    private void UpdateRecognitionText() =>
+        RecognitionText.Text = _progress.Remaining == 0 ? _recognitionMessage : $"{_progress.Summary}　{_recognitionMessage}";
     private void ShowRecognitionConfiguration(VoiceInputSettings settings)
     {
         UpdateLiveVisibility(settings);

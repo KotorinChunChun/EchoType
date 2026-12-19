@@ -98,6 +98,7 @@ internal static class VoiceInputQueueDiagnostics
                     var editor = (TextBox)voiceWindow.FindName("Editor");
                     var status = (TextBlock)voiceWindow.FindName("RecognitionText");
                     var grid = (DataGrid)voiceWindow.FindName("QueueLog");
+                    var confirm = (Button)voiceWindow.FindName("ConfirmButton");
                     Require(liveStarts == 0 && voiceWindow.FindName("Cards") is null, "既定では待機画面から録音を開始し、即時認識を起動せず候補欄も表示しない");
                     await Until(() => calls.GetValueOrDefault(1) == 1);
                     await Record(2, false);
@@ -105,8 +106,11 @@ internal static class VoiceInputQueueDiagnostics
                     gates[2].SetResult();
                     await Until(() => grid.Items.Cast<VoiceInputLogEntry>().Any(e => e.Number == 2 && e.Finished));
                     Require(editor.Text.Length == 0, "後続の認識が先に終わっても録音順を保持");
+                    Require(status.Text.Contains("2件中0件反映・残り2件") && Equals(confirm.Content, "表示分のみ決定"),
+                        "先行録音待ちの認識成功も未反映として示す");
                     gates[1].SetResult();
                     await Until(() => editor.Text == "確定1確定2");
+                    Require(Equals(confirm.Content, "決定") && !status.Text.Contains("残り"), "反映済みで通常の決定に戻る");
                     Require(status.Text.Contains("fixture-final"), "確定結果と確定モデル名を表示");
                     controller.SaveSettings(controller.Settings with { LiveDisplayEnabled = true });
                     controller.SaveSettings(controller.Settings with { CompactOverlay = true, RecordingFeedbackSound = true });
@@ -125,6 +129,8 @@ internal static class VoiceInputQueueDiagnostics
                     await Until(() => status.Text.Contains("検証用の認識失敗"));
                     var failed = grid.Items.Cast<VoiceInputLogEntry>().Last();
                     Require(failed.Details.Contains("検証用の認識失敗"), "認識エラーの理由を画面と録音キューに表示");
+                    Require(status.Text.Contains("3件中2件反映・残り1件（失敗1件）") &&
+                        Equals(confirm.Content, "表示分のみ決定") && confirm.IsEnabled, "失敗時も表示分の決定は可能");
                     editor.Text = "途中\r\n最終行";
                     editor.Select(2, 0);
                     await controller.RetryRecognitionAsync(failed);
@@ -147,11 +153,14 @@ internal static class VoiceInputQueueDiagnostics
                     Require(liveText.Text == "更新後", "新しい録音では同じ認識結果も表示する");
                     await Record(4, true);
                     await Until(() => calls.GetValueOrDefault(4) == 1);
+                    Require(status.Text.Contains("4件中3件反映・残り1件") && Equals(confirm.Content, "表示分のみ決定") &&
+                        confirm.IsEnabled, "再試行を重複計上せず未反映件数を更新");
                     var files = grid.Items.Cast<VoiceInputLogEntry>().Select(e => e.CachePath).ToArray();
                     controller.Dismiss();
                     Require(files.All(f => !File.Exists(f)), "キャンセルで一時音声を消去");
                     controller.Open(); gates[4].SetResult();
                     await Task.Delay(250);
+                    Require(Equals(confirm.Content, "決定") && !status.Text.Contains("残り"), "中止後は未反映の警告をリセット");
                     Require(grid.Items.Count == 0 && editor.Text == "", "中止した認識の遅延結果を次回に混ぜない");
                     var micTask = controller.CaptureSpeechTestAsync(false, _ => { }, CancellationToken.None);
                     inputs.Last().Feed(Enumerable.Repeat((byte)32, 4800).ToArray());

@@ -15,6 +15,28 @@ internal sealed class VoiceInputSession(AgentPaths paths)
     public int Pending => Entries.Count(e => !e.Finished);
 }
 
+internal readonly record struct DraftProgress(int Total, int Applied, int Failed)
+{
+    public int Remaining => Total - Applied;
+    public string Summary => Remaining == 0 ? "" :
+        $"{Total}件中{Applied}件反映・残り{Remaining}件" + (Failed > 0 ? $"（失敗{Failed}件）" : "");
+
+    public static DraftProgress From(IReadOnlyList<VoiceInputLogEntry> entries)
+    {
+        // 再試行は元の録音の最新結果だけを集計。認識成功と本文反映は別の段階。
+        var seen = new HashSet<int>();
+        int applied = 0, failed = 0;
+        for (var i = entries.Count - 1; i >= 0; i--)
+        {
+            var entry = entries[i];
+            if (entry.Discarded || !seen.Add(entry.RecordingNumber) || !entry.Finished) continue;
+            if (entry.Results.FirstOrDefault() is not { Succeeded: true }) failed++;
+            else if (entry.DraftHandled) applied++;
+        }
+        return new(seen.Count, applied, failed);
+    }
+}
+
 public sealed class VoiceInputLogEntry : INotifyPropertyChanged
 {
     public required int Number { get; init; }
@@ -33,6 +55,7 @@ public sealed class VoiceInputLogEntry : INotifyPropertyChanged
     public AsrResult[] Results { get; set; } = [];
     public SpeechSegment? Metadata { get; set; }
     public VoiceInputSettings? RecognitionSettings { get; set; }
+    internal bool Discarded { get; set; }
     public bool DraftHandled { get; set; }
     public bool Finished { get; set; }
     public bool LiveFinished { get; set; }

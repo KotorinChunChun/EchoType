@@ -61,11 +61,12 @@ public sealed partial class VoiceInputController
         {
             if (entry.Results.FirstOrDefault() is { Succeeded: true } result)
             {
-                if (!_window.InsertDraft(Settings.CompleteCandidate(result.Text), focus: false)) return;
+                if (!_window.InsertDraft(Settings.CompleteCandidate(result.Text), focus: false)) break;
                 _window.ResetFormattingDiff();
             }
             entry.DraftHandled = true;
         }
+        _window.ShowDraftProgress(DraftProgress.From(session.Entries));
     }
 
     public async Task RetryRecognitionAsync(VoiceInputLogEntry entry)

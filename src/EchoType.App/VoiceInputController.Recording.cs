@@ -142,7 +142,7 @@ public sealed partial class VoiceInputController
             VisibilityChanged();
             if (segment is null)
             {
-                entry.DraftHandled = true; entry.Status = "短押し・中止で破棄";
+                entry.Discarded = entry.DraftHandled = true; entry.Status = "短押し・中止で破棄";
                 _automaticEntries.Discard(entry);
                 if (_capture is null && ReferenceEquals(session.Entries.LastOrDefault(), entry) && _window is { IsVisible: true } window)
                 {

@@ -108,7 +108,13 @@
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <WrapPanel VerticalAlignment="Top">
      <Button x:Name="EditOverlayButton" Content="編集" Click="EditOverlay_Click" Visibility="Collapsed" Height="32" MinHeight="32" Margin="0,0,6,4" Padding="6,3"/>
-     <Button x:Name="OverlayDetailsButton" Content="詳細" Click="OverlayDetails_Click" Visibility="Collapsed" Height="32" MinHeight="32" Margin="0,0,6,4" Padding="6,3"/>
+     <Button x:Name="OverlayDetailsButton" Click="OverlayDetails_Click" Visibility="Collapsed" Height="32" MinHeight="32" Margin="0,0,6,4" Padding="5,3" AutomationProperties.AutomationId="VoiceCompactTarget">
+      <DockPanel MaxWidth="130">
+       <TextBlock DockPanel.Dock="Right" Text=" ›" FontWeight="Bold"/>
+       <TextBlock x:Name="CompactWriteMode" DockPanel.Dock="Right" FontWeight="SemiBold"/>
+       <TextBlock x:Name="CompactTargetName" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+     </Button>
      <WrapPanel x:Name="EditingActions">
      <Button Content="修正を覚える" Click="RememberCorrection_Click" Height="32" MinHeight="32" Margin="0,0,6,4" Padding="6,3" ToolTip="選択した語を個人辞書へ登録"/>
      <Button Content="直前入力を戻す" Click="UndoInput_Click" Height="32" MinHeight="32" Margin="0,0,6,4" Padding="6,3"/>

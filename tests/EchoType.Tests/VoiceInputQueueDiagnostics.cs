@@ -118,6 +118,29 @@ internal static class VoiceInputQueueDiagnostics
                         voiceWindow.Width == 440 && ((FrameworkElement)voiceWindow.FindName("CapturePanel")).Visibility == Visibility.Collapsed &&
                         ((FrameworkElement)voiceWindow.FindName("LiveGroup")).Visibility == Visibility.Visible && editor.Text == "確定1確定2",
                         "最小表示と開始音を保存し、本文と設定済みの即時表示を保持する");
+                    var details = (Button)voiceWindow.FindName("OverlayDetailsButton");
+                    var compactName = (TextBlock)voiceWindow.FindName("CompactTargetName");
+                    var compactMode = (TextBlock)voiceWindow.FindName("CompactWriteMode");
+                    voiceWindow.ShowTarget(null);
+                    Require(details.IsVisible && compactName.Text == "入力先未指定" && compactMode.Text == "",
+                        "最小表示で入力先未指定を区別する");
+                    var fixture = (VoiceInputTarget)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(VoiceInputTarget));
+                    const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                    typeof(VoiceInputTarget).GetField("<ApplicationName>k__BackingField", fields)!.SetValue(fixture, "ExampleEditorLongProcessName");
+                    typeof(VoiceInputTarget).GetField("<UiaPath>k__BackingField", fields)!.SetValue(fixture, "非表示の要素名");
+                    voiceWindow.ShowTarget(fixture);
+                    voiceWindow.UpdateLayout();
+                    Require(compactName.Text == fixture.ApplicationName && compactMode.Text == "・追記" &&
+                        compactMode.ActualWidth > 0 && !details.ToolTip.ToString()!.Contains(fixture.UiaPath),
+                        "最小表示で長いアプリ名でも追記を示し要素名を表示しない");
+                    await controller.SetReplaceTargetTextAsync(true);
+                    Require(compactMode.Text == "・置換", "最小表示で書き込み方法の変更を反映する");
+                    await controller.SetReplaceTargetTextAsync(false);
+                    voiceWindow.ShowTarget(null);
+                    details.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Require(!voiceWindow.IsCompactDisplay && ((Button)voiceWindow.FindName("TargetButton")).IsVisible &&
+                        voiceWindow.IsPassiveOverlay && store.LoadVoiceInputSettings().CompactOverlay && editor.Text == "確定1確定2",
+                        "入力先から詳細へ移動しても最小表示設定・本文・非アクティブ状態を保持");
                     controller.SaveSettings(controller.Settings with { CompactOverlay = false, RecordingFeedbackSound = false });
                     Require(((FrameworkElement)voiceWindow.FindName("CapturePanel")).Visibility == Visibility.Visible, "通常表示へ戻せる");
                     voiceWindow.Close();

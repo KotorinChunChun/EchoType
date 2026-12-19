@@ -17,7 +17,7 @@ public sealed partial class VoiceInputController
     public ObservableCollection<VoiceInputTiming> Timings { get; } = [];
     private VoiceInputTarget? _undoTarget;
     private bool _reediting;
-    private bool ReplaceRequested => Settings.ReplaceTargetText || _reediting;
+    internal bool ReplaceRequested => Settings.ReplaceTargetText || _reediting;
     private void RecordTiming(string stage, string model, double waiting, double processing, string result, AiTokenUsage? usage = null)
     {
         Timings.Insert(0, new(DateTimeOffset.Now, stage, model, waiting, processing, result) { Usage = usage });

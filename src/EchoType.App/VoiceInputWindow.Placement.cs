@@ -39,6 +39,7 @@ public partial class VoiceInputWindow
             ReadCurrentText, UnsentDrafts, EditingActions, ProcessingDetailsButton, FormattingOptions, FormattingActions, AutomaticConfirmToggle })
             element.Visibility = visibility;
         OverlayDetailsButton.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCompactTarget();
         MainLayout.MinWidth = compact ? 350 : 750;
         UpdateComparisonDisplay();
         UpdateDraftLayout();
@@ -49,10 +50,24 @@ public partial class VoiceInputWindow
         UpdateLiveVisibility(_controller.Settings);
     }
 
+    private void UpdateCompactTarget()
+    {
+        if (!_compactDisplay) return;
+        // 取得済みのアプリ名だけを使い、入力欄の内容やウィンドウ名を最小表示へ持ち込まない。
+        var app = _highlightTarget is { Consumed: false } target ? target.ApplicationName : null;
+        var known = !string.IsNullOrWhiteSpace(app);
+        CompactTargetName.Text = known ? app : "入力先未指定";
+        CompactWriteMode.Text = !known ? "" : _controller.ReplaceRequested ? "・置換" : "・追記";
+        var label = CompactTargetName.Text + CompactWriteMode.Text;
+        OverlayDetailsButton.ToolTip = $"{label}　詳細を開いてターゲットを指定";
+        System.Windows.Automation.AutomationProperties.SetName(OverlayDetailsButton, $"{label}　詳細");
+    }
+
     private async void OverlayDetails_Click(object sender, RoutedEventArgs e)
     {
         SetCompactDisplay(false);
         await PlaceNearTargetAsync(_highlightTarget);
+        if (IsVisible && !_compactDisplay) TargetButton.BringIntoView();
     }
     private readonly DispatcherTimer _sizeSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private void InitializePlacement(VoiceInputSettings settings)

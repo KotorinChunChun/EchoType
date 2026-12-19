@@ -124,6 +124,7 @@ public partial class VoiceInputWindow : Window
     public void ShowTarget(VoiceInputTarget? target, string error = "")
     {
         _highlightTarget = target; _outline.SetTarget(IsVisible ? target : null);
+        UpdateCompactTarget();
         TargetPath.Text = target is null ? "" : target.ApplicationName + " | " + target.UiaPath; TargetPath.ToolTip = target is null ? error : TargetPath.Text;
     }
     public void SetStatus(string message) => StatusText.Text = message;
@@ -148,6 +149,7 @@ public partial class VoiceInputWindow : Window
     public void SetActivity(bool recording, int pending, bool exclusive)
     {
         _busy = exclusive; _recording = recording;
+        UpdateCompactTarget();
         RecordingTint.Visibility = recording ? Visibility.Visible : Visibility.Collapsed;
         ReadCurrentText.IsEnabled = !exclusive && !recording;
         UnsentDrafts.IsEnabled = !exclusive && !recording;
@@ -278,6 +280,7 @@ public partial class VoiceInputWindow : Window
         var initializing = _initializing; _initializing = true;
         try {
         SetCompactDisplay(settings.CompactOverlay);
+        UpdateCompactTarget();
         ShowRecognitionConfiguration(settings);
         FormattingModel.SelectedItem = settings.FormattingModel; FormattingEffort.SelectedItem = settings.FormattingEffort;
         ShowAutomaticSettings(settings);

@@ -108,6 +108,28 @@ internal static class ExternalSpeechTests
         await TranscriptionServerAsync();
     }
 
+    public static Task EditSelectionsAsync()
+    {
+        var options = ExternalSpeechSettings.SpeechCppDefault with { Model = "fixture" };
+        var original = new VoiceInputSettings
+        {
+            ExternalSpeech = options, LiveSpeech = ExternalSpeechSettings.WindowsDebugDefault, LiveDisplayEnabled = true
+        }.MigrateSpeechConnections();
+        var draft = new EchoType.App.SpeechSettingsDraft(original);
+        Require(draft.Resolve(draft.Final!) == original.FinalSpeech() &&
+            draft.Resolve(draft.Preview!) == original.PreviewSpeech(), "接続テストと保存時の選択が一致");
+        draft.Models.Clear();
+        draft.Connections.Clear();
+        draft.ReconcileSelections();
+        var saved = draft.Apply(original, true);
+        Require(saved.FinalSelection is null && saved.PreviewSpeech() == ExternalSpeechSettings.WindowsDebugDefault &&
+            original.FinalSpeech() == options && original.SpeechModels.Length == 1, "削除対象以外の選択と編集前の設定を保持");
+        draft.Preview = null;
+        try { draft.Apply(original, true); }
+        catch (InvalidOperationException) { return Task.CompletedTask; }
+        throw new InvalidOperationException("即時表示有効時に未選択が許可されました。");
+    }
+
     public static async Task ResponseFailuresAsync()
     {
         var speech = ExternalSpeechSettings.SpeechCppDefault with { Model = "test" };

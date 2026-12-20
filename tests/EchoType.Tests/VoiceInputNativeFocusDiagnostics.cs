@@ -191,7 +191,7 @@ internal static class VoiceInputNativeFocusDiagnostics
     private static async Task VerifyRecordingFocusReturnAsync(Application app, SecureStore store, nint first, nint second, nint other)
     {
         store.SaveVoiceInputSettings(new());
-        var pressed = 0;
+        long releaseAt = 0;
         var polls = 0;
         var armed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var controller = new VoiceInputController(store.Paths, store, app.Dispatcher, false, true,
@@ -200,7 +200,7 @@ internal static class VoiceInputNativeFocusDiagnostics
             keyState: key =>
             {
                 if (key == 0xFE && Interlocked.Increment(ref polls) == 2) armed.TrySetResult();
-                return Volatile.Read(ref pressed) != 0 && key is 0xA2 or 0xA0;
+                return key is 0xA2 or 0xA0 && Environment.TickCount64 < Volatile.Read(ref releaseAt);
             });
         static async Task Wait(Func<bool> ready, string message)
         {
@@ -210,12 +210,13 @@ internal static class VoiceInputNativeFocusDiagnostics
         try
         {
             await VoiceInputQueueDiagnostics.WaitForKeyboardAsync(armed.Task);
-            async Task<VoiceInputWindow> PressAsync()
+            async Task<VoiceInputWindow> PressAsync(bool shortPress)
             {
                 SendMessage(first, 0x8001, first, 1);
                 await Wait(() => VoiceInputTarget.ForegroundWindow == first, "編集欄のない検証窓を前面にできません");
                 RequireThreadFocus(first, first);
-                Volatile.Write(ref pressed, 1);
+                // 初回の画面生成に1秒以上かかっても短押しが長押しにならないようにする。
+                Volatile.Write(ref releaseAt, shortPress ? Environment.TickCount64 + 300 : long.MaxValue);
                 await Wait(() => app.Windows.OfType<VoiceInputWindow>().Any(window => window.IsVisible),
                     "録音キーでEchoTypeを表示できません");
                 var overlay = app.Windows.OfType<VoiceInputWindow>().Single();
@@ -223,18 +224,17 @@ internal static class VoiceInputNativeFocusDiagnostics
                 RequireThreadFocus(first, first);
                 return overlay;
             }
-            var echo = await PressAsync();
-            Volatile.Write(ref pressed, 0);
+            var echo = await PressAsync(shortPress: true);
             await Wait(() => ((System.Windows.Controls.TextBlock)echo.FindName("StatusText")).Text.Contains("録音を破棄"), "短押しの理由が表示されません");
             await Wait(() => !echo.IsVisible, "空の録音を終了して画面を閉じられません");
             RequireQuiet(VoiceInputTarget.ForegroundWindow == first, "録音終了後に前面が切り替わりました");
             RequireThreadFocus(first, first);
             Console.WriteLine("PASS 短押しの案内を表示し、録音キーを離して閉じた後も元の窓がフォーカスを維持");
 
-            echo = await PressAsync();
+            echo = await PressAsync(shortPress: false);
             SendMessage(second, 0x8001, other, 1);
             await Wait(() => VoiceInputTarget.ForegroundWindow == second, "録音中に別の検証窓を前面にできません");
-            Volatile.Write(ref pressed, 0);
+            Volatile.Write(ref releaseAt, 0);
             await Wait(() => !echo.IsVisible, "別窓に移動しても空の録音を閉じられません");
             Require(VoiceInputTarget.ForegroundWindow == second, "別窓に手動で移動した場合はフォーカスを維持");
             RequireThreadFocus(second, other);

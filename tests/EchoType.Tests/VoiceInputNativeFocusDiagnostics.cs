@@ -209,7 +209,7 @@ internal static class VoiceInputNativeFocusDiagnostics
         }
         try
         {
-            await armed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await VoiceInputQueueDiagnostics.WaitForKeyboardAsync(armed.Task);
             async Task<VoiceInputWindow> PressAsync()
             {
                 SendMessage(first, 0x8001, first, 1);

@@ -10,6 +10,18 @@ using System.Windows.Interop;
 
 internal static class VoiceInputQueueDiagnostics
 {
+    // 並行ビルド中の初回 JIT と監視スレッドの準備は、キーを押した後の応答試験と分ける。
+    internal static async Task WaitForKeyboardAsync(Task armed)
+    {
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        try { await armed.WaitAsync(TimeSpan.FromSeconds(30)); }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException("検証用のキー解放状態を2回確認できませんでした。", ex);
+        }
+        Console.WriteLine($"録音キー監視の準備完了 {started.ElapsedMilliseconds} ms");
+    }
+
     public static int Run(string? serverEndpoint = null, string? model = null, string? wave = null)
     {
         var code = 1;
@@ -59,7 +71,7 @@ internal static class VoiceInputQueueDiagnostics
                             return number == 3 && count == 1 ? new(engine, "", .1, "検証用の認識失敗") : new(engine, $"確定{number}", .1);
                         });
                     controller.Status += message => Console.WriteLine(message);
-                    await armed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                    await WaitForKeyboardAsync(armed.Task);
                     var originalEditor = new TextBox { Text = "開始前の入力欄" };
                     var original = new Window { Content = originalEditor, Width = 320, Height = 180 };
                     original.Show(); original.Activate(); originalEditor.Focus();
@@ -338,7 +350,7 @@ internal static class VoiceInputQueueDiagnostics
             });
         try
         {
-            await armed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await WaitForKeyboardAsync(armed.Task);
             Volatile.Write(ref held, 1);
             await Until(() => input is not null && app.Windows.OfType<VoiceInputWindow>().Any(w => w.IsVisible));
             input!.Feed(pcm);

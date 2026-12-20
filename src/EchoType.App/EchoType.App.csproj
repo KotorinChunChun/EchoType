@@ -14,6 +14,8 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>Assets\EchoType.ico</ApplicationIcon>
+    <!-- 自己完結版 v0.1.0 の上書き後に残る hostfxr.dll を選ばない。 -->
+    <AppHostDotNetSearch Condition="'$(SelfContained)' != 'true'">EnvironmentVariable;Global</AppHostDotNetSearch>
   </PropertyGroup>
 
   <ItemGroup>

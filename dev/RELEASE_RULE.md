@@ -13,6 +13,12 @@ pwsh -NoProfile -File dev/scripts/build-installer.ps1 -Payload 'release/v<製品
 
 署名・時刻印付きの `EchoType-<製品版>-setup.exe` と `EchoType-SHA256SUMS.txt` は、版系列の `dev/history/vX.Y.Z/logs/<実行識別子>/` に出力します。Innoの製品IDは `KotorinToys.EchoType` です。セットアップとアンインストーラーの署名、台帳との照合、初回導入と上書きでの版・設定・履歴を公開前に確認します。
 
+## 自己完結版からの上書き確認
+
+v0.1.0 の公開セットアップから展開したファイル一式を隔離先に用意します。旧版の `hostfxr.dll` を残したまま新しい発行物を重ねてください。旧版を空のフォルダーに置き換える試験だけでは、同梱ローダーの誤選択を検出できません。
+
+起動試験には `dotnet EchoType.dll` ではなく、発行された `EchoType.exe` と専用の `--data-root` を使います。`--startup --smoke-management` で起動し、管理応答の版・無表示・正常停止と合成の設定・辞書・履歴を確認します。フレームワーク依存版は [AppHostDotNetSearch](https://learn.microsoft.com/ja-jp/dotnet/core/project-sdk/msbuild-props#apphostdotnetsearch) で環境変数とシステムに導入した .NET を探します。
+
 ## 訂正公開
 
 [KotorinToys共通の訂正公開手順](https://github.com/KotorinChunChun/KotorinToys/blob/main/docs/development/corrected-releases.md)に従います。軽微な不具合や配布物を修正するときは同じ `vX.Y.Z` ブランチを使い、初回は `vX.Y.Z.1`、以降は第4成分を1つ増やします。一度公開した番号は再利用せず、公開前の作り直しは同じ番号を使います。修正は `main` にも反映します。

@@ -17,7 +17,9 @@ pwsh -NoProfile -File dev/scripts/build-installer.ps1 -Payload 'release/v<製品
 
 v0.1.0 の公開セットアップから展開したファイル一式を隔離先に用意します。旧版の `hostfxr.dll` を残したまま新しい発行物を重ねてください。旧版を空のフォルダーに置き換える試験だけでは、同梱ローダーの誤選択を検出できません。
 
-起動試験には `dotnet EchoType.dll` ではなく、発行された `EchoType.exe` と専用の `--data-root` を使います。`--startup --smoke-management` で起動し、管理応答の版・無表示・正常停止と合成の設定・辞書・履歴を確認します。フレームワーク依存版は [AppHostDotNetSearch](https://learn.microsoft.com/ja-jp/dotnet/core/project-sdk/msbuild-props#apphostdotnetsearch) で環境変数とシステムに導入した .NET を探します。
+旧版を展開した直後と新しい発行物を重ねた後に、それぞれ[管理起動試験](../docs/DEVELOPERS_GUIDE.md#管理起動試験)を実行します。発行した `EchoType.exe` をテストの `--isolated-management` に渡し、管理応答の版・無表示・正常停止と試験PIDの終了を確認します。非表示の試験版を直接起動すると、.NET の読み込み失敗時には管理窓口が開かず、停止要求が届きません。
+
+管理起動試験は毎回別の保存先を使います。同一の合成データを使った設定・辞書・履歴の引き継ぎは別途検証してください。フレームワーク依存版は [AppHostDotNetSearch](https://learn.microsoft.com/ja-jp/dotnet/core/project-sdk/msbuild-props#apphostdotnetsearch) で環境変数とシステムに導入した .NET を探します。
 
 ## 訂正公開
 

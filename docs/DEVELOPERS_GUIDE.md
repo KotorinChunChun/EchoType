@@ -28,6 +28,24 @@ $test = '.\tests\EchoType.Tests\bin\Debug\net10.0-windows\EchoType.Tests.exe'
 & $test --confirm-interactive
 ```
 
+## 管理起動試験
+
+テストをビルドしてから、隔離先に展開した製品の EXE を指定します。以下は発行フォルダーを使う例です。
+
+```powershell
+cd C:\develop\KotorinToys\tools\EchoType
+$test = '.\tests\EchoType.Tests\bin\Debug\net10.0-windows\EchoType.Tests.exe'
+$version = (Get-Content tool.json -Raw | ConvertFrom-Json).version
+& $test --isolated-management (Resolve-Path "release/v$version/EchoType.exe").Path
+if ($LASTEXITCODE -ne 0) { throw '管理起動試験に失敗しました。' }
+& $test --isolated management-timeout
+if ($LASTEXITCODE -ne 0) { throw '管理窓口が開かない場合の終了試験に失敗しました。' }
+```
+
+1. 毎回専用の保存先と非表示デスクトップを作り、子プロセスを Windows ジョブに所属させてから実行します。起動時の .NET エラーは標準エラーに出力し、表示されたログのパスで確認できます。
+2. 管理窓口の接続先 PID と応答を照合します。通常の管理窓口は使いません。状態取得後の検査に失敗しても、専用の窓口から停止を要求します。
+3. 管理窓口が開かないときもジョブを閉じ、子プロセスの終了を確認します。`management-timeout` は管理窓口を持たない試験プロセスでこの経路を検証します。実際の製品が応答しない場合は試験失敗です。
+
 ## 保存先とモデル
 
 設定の［接続・モデル管理］から接続名・方式・URL・必要なAPIキーとモデルを登録します。設定画面の「登録済みモデル」で「確定」と「即時表示」を個別に選びます。TranscriptionServerの既定URLは `http://127.0.0.1:8769/v1/audio/transcriptions` です。サーバーの起動準備が完了した後、接続の編集画面で［モデル一覧を取得］を押し、取得した候補からモデルを登録します。

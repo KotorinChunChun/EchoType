@@ -16,6 +16,9 @@ internal static class IsolatedDesktopDiagnostics
             "server-voice" when serverArguments is [var endpoint, var model, var wave] =>
                 (Environment.ProcessPath!, $"--transcription-server-child \"{endpoint}\" \"{model}\" \"{wave}\""),
             "focus" => (Environment.ProcessPath!, "--focus-child"),
+            "management-timeout" => (Environment.ProcessPath!, "--management-timeout-child"),
+            "management" when appExecutable is not null => (Path.GetFullPath(appExecutable),
+                $"--startup --smoke-management --launch-origin host_manual --data-root \"{dataRoot}\""),
             "app" or "app-legacy" when appExecutable is not null => (Path.GetFullPath(appExecutable),
                 $"--smoke-ui --data-root \"{dataRoot}\""),
             _ => throw new ArgumentException("隔離対象外の試験です。")
@@ -35,12 +38,34 @@ internal static class IsolatedDesktopDiagnostics
             var startup = new StartupInfo { Size = Marshal.SizeOf<StartupInfo>(), Desktop = name, Flags = 0x100, StdOutput = output, StdError = output, StdInput = GetStdHandle(-10) };
             var command = new StringBuilder($"\"{executable}\" {argument}");
             using var job = new ProcessJob();
-            if (!CreateProcess(executable, command, 0, 0, true, 0x08000004, 0, AppContext.BaseDirectory, ref startup, out pi))
-                throw new Win32Exception(Marshal.GetLastWin32Error());
+            // 起動前の .NET エラーは、見えない確認画面で待たず標準エラーに出す。
+            var previous = Environment.GetEnvironmentVariable("DOTNET_DISABLE_GUI_ERRORS");
+            try
+            {
+                Environment.SetEnvironmentVariable("DOTNET_DISABLE_GUI_ERRORS", "1");
+                if (!CreateProcess(executable, command, 0, 0, true, 0x08000004, 0, AppContext.BaseDirectory, ref startup, out pi))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+            finally { Environment.SetEnvironmentVariable("DOTNET_DISABLE_GUI_ERRORS", previous); }
             using var process = Process.GetProcessById(pi.ProcessId);
             job.Assign(process);
-            if (ResumeThread(pi.Thread) == uint.MaxValue) throw new Win32Exception(Marshal.GetLastWin32Error());
-            if (!process.WaitForExit(mode is "update" or "focus" ? 240000 : 120000)) throw new TimeoutException("非表示デスクトップの検証が制限時間内に完了しませんでした。");
+            var timeoutTest = mode == "management-timeout";
+            try
+            {
+                if (ResumeThread(pi.Thread) == uint.MaxValue) throw new Win32Exception(Marshal.GetLastWin32Error());
+                if (mode == "management" || timeoutTest)
+                    ManagementDiagnostics.VerifyAsync(process, dataRoot, executable, timeoutTest).GetAwaiter().GetResult();
+                else if (!process.WaitForExit(mode == "focus" ? 240000 : 120000))
+                    throw new TimeoutException("非表示デスクトップの検証が制限時間内に完了しませんでした。");
+            }
+            finally
+            {
+                // IPC未開通や検査中の例外でも、この起動で割り当てたジョブだけを回収する。
+                job.Dispose();
+                if (!process.WaitForExit(10000)) throw new TimeoutException($"試験PID {pi.ProcessId} の終了を確認できません。");
+                Console.WriteLine($"試験PID {pi.ProcessId} 終了確認 / ログ {log}");
+            }
+            if (timeoutTest) return 0;
             CloseHandle(output); output = new(-1);
             using (var stream = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             using (var reader = new StreamReader(stream)) Console.Write(reader.ReadToEnd());

@@ -3,6 +3,8 @@ if (args is ["--voice-focus-native-fixture"]) return VoiceInputNativeFocusDiagno
 if (args is ["--isolated", var mode]) return IsolatedDesktopDiagnostics.Run(mode);
 if (args is ["--isolated-app", var app]) return IsolatedDesktopDiagnostics.Run("app", app);
 if (args is ["--isolated-app-legacy-settings", var legacyApp]) return IsolatedDesktopDiagnostics.Run("app-legacy", legacyApp);
+if (args is ["--isolated-management", var managementApp]) return IsolatedDesktopDiagnostics.Run("management", managementApp);
+if (args is ["--management-timeout-child"]) { await Task.Delay(60000); return 1; }
 if (args is ["--queue-child"]) return VoiceInputQueueDiagnostics.Run();
 if (args is ["--focus-child"]) return VoiceInputMonitorDiagnostics.Run(20);
 if (args is ["--focus-interactive"]) return VoiceInputMonitorDiagnostics.Run(1, interactive: true);
